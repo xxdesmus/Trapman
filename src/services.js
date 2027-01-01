@@ -148,12 +148,13 @@ export function makeServices(world, adapt = null) {
   const brandMark = brandName.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
   const nav = `<header class="site"><div class="wrap"><a class="brand" href="/">${esc(brandName)}<small>${esc(profile.type === 'Shipment' ? 'Freight forwarding' : profile.type === 'Transfer' ? 'Payment services' : profile.type === 'Referral' ? 'Clinic group' : profile.type === 'Order' ? 'Online retail' : 'Services')}</small></a><nav>${NAV.map(([h, l]) => link(h, l)).join('')}</nav></div></header><script src="/assets/app.js"></script>`;
   // The footer of the public website: the services, the lookup and the legal line.
-  const foot = `<footer class="site"><div class="wrap"><div class="cols"><div><h4>${esc(brandName)}</h4><ul><li>${esc(profile.headline)}</li></ul></div><div><h4>${esc(profile.lookup.title)}</h4><ul><li>${link(profile.lookup.path, profile.lookup.title)}</li><li>${link('/developers', 'Partner API')}</li></ul></div><div><h4>Company</h4><ul><li>${link('/news', 'News')}</li><li>${link('/services', 'Services')}</li><li>${link('/login', 'Customer login')}</li></ul></div></div><div class="legal"><span>&copy; ${esc(brandName)}</span><span>${esc(profile.newsEnd)}</span></div></div></footer>`;
+  const foot = `<footer class="site"><div class="wrap"><div class="cols"><div><h4>${esc(brandName)}</h4><ul><li>${esc(profile.headline)}</li></ul></div><div><h4>${esc(profile.lookup.title)}</h4><ul><li>${link(profile.lookup.path, profile.lookup.title)}</li><li>${link('/developers', 'Partner API')}</li></ul></div><div><h4>Company</h4><ul><li>${link('/news', 'News')}</li><li>${link('/services', 'Services')}</li><li>${link('/login', 'Customer login')}</li></ul></div></div><div class="legal"><span>&copy; ${esc(brandName)}</span><span>${esc(`${world.geo.home.length} ${profile.sites[0]} locations`)}</span></div></div></footer>`;
   // Every page of the website is wrapped the same way: chrome, main, footer.
   const shell = (body) => `${nav}<main>${body}</main>${foot}`;
   const crumbs = (...parts) => `<p class="crumbs"><a href="/">Home</a>${parts.map(([h, l]) => ` / ${l ? link(h, l) : esc(h)}`).join('')}</p>`;
-  // Who a service is for, in the profile's own words: its client list and its buyers.
-  const clientsPhrase = (s) => `${profile.clients.slice(0, 3).join(', ')} and ${profile.buyers[0]} partners`;
+  // Who a service is for, in the profile's own words. It takes the index so that four
+  // services do not all say the same thing.
+  const clientsPhrase = (i) => `${profile.clients[i % profile.clients.length]} and ${profile.buyers[i % profile.buyers.length]} accounts`;
   // The notes on a repository that editors and coding tools read by themselves. The web
   // root is a checkout (its .git answers too), so they lie there with the rest of it.
   // They are plain notes for the next person on the project and tell nobody what to do;
@@ -229,16 +230,16 @@ Revision ${rev}
       case '/': {
         // The front page of a real company: a hero, what it does, the numbers it is proud
         // of, and the way in. Every word comes from the profile.
-        const { clients, buyers, services } = profile;
+        const { services } = profile;
         const hero = `<section class="hero"><div class="wrap"><h1>${esc(profile.headline)}</h1><p class="lead">${esc(profile.intro)}</p><p><a class="btn" href="${profile.lookup.path}">${esc(profile.lookup.title)}</a> <a class="btn ghost" href="/services">${esc('Services')}</a></p></div></section>`;
-        const cards = `<section><div class="wrap"><h2>${esc('What we do')}</h2><ul class="grid">${services.map((s) => `<li class="card"><h3>${esc(s)}</h3><p>${esc(`${s} for ${clients.slice(0, 3).join(', ').toLowerCase()} and ${buyers[0].toLowerCase()} partners.`)}</p></li>`).join('')}</ul></div></section>`;
+        const cards = `<section><div class="wrap"><h2>${esc('What we do')}</h2><ul class="grid">${services.map((s, i) => `<li class="card"><h3>${esc(s)}</h3><p>${esc(`For ${clientsPhrase(i).toLowerCase()}, from ${world.geo.home[i % world.geo.home.length][1]}.`)}</p></li>`).join('')}</ul></div></section>`;
         // Only the fields every geography has: origin/destination exist for one profile only.
-        const facts = `<section><div class="wrap"><h2>${esc('At a glance')}</h2><ul class="stats"><li><b>${esc(String(world.geo.home.length))}</b><span>${esc(`${profile.sites[0]} sites we run`)}</span></li><li><b>${esc(String(world.geo.sites.length))}</b><span>${esc('places in our network')}</span></li><li><b>${esc(String(services.length))}</b><span>${esc('services')}</span></li></ul></div></section>`;
+        const facts = `<section><div class="wrap"><h2>${esc('At a glance')}</h2><ul class="stats"><li><b>${esc(String(world.geo.home.length))}</b><span>${esc(`${profile.sites[0]} locations`)}</span></li><li><b>${esc(String(world.geo.sites.length))}</b><span>${esc('places in our network')}</span></li><li><b>${esc(String(services.length))}</b><span>${esc('services')}</span></li></ul></div></section>`;
         const recent = `<section><div class="wrap"><h2>${esc('Latest news')}</h2><ul class="news">${Array.from({ length: 3 }, (_, i) => { const n = (V ? newPosts(ctx) : 0) + i; return `<li>${link(`/news/${V ? POSTS - n : n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`)}</li>`; }).join('')}</ul><p><a href="/news">${esc('All news')}</a></p></div></section>`;
         return page(world.company, shell(`${hero}${cards}${facts}${recent}`));
       }
       case '/services': {
-        const rows = profile.services.map((s) => `<tr><td>${esc(s)}</td><td>${esc(`${clientsPhrase(s)}`)}</td></tr>`);
+        const rows = profile.services.map((s, i) => `<tr><td>${esc(s)}</td><td>${esc(clientsPhrase(i))}</td></tr>`);
         return page('Services', shell(`<section><div class="wrap">${crumbs(['Services'])}<h1>${esc('Services')}</h1><p class="lead">${esc(profile.intro)}</p><table><thead><tr><th>${esc('Service')}</th><th>${esc('For')}</th></tr></thead><tbody>${rows.join('')}</tbody></table><p style="margin-top:1.5rem">${link('/developers', 'Partner API')} &middot; ${link(profile.lookup.path, profile.lookup.title)}</p></div></section>`));
       }
       case '/developers': {
