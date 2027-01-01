@@ -2,7 +2,7 @@
 
 Pull requests are welcome, and so are small ones. If you are looking for something to do, see
 [Ideas for later](README.md#ideas-for-later). For something big, please open a
-[discussion](https://github.com/colombo-77/trapman/discussions) first, so that nobody works for nothing.
+[issue](https://github.com/xxdesmus/Traphouse/issues) first, so that nobody works for nothing.
 
 ## House rules
 

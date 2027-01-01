@@ -161,7 +161,13 @@ export function makeWorld(seed, cfg) {
   // mention brings another one, as accounts do.
   const roleOf = (label) => ALIASES[kind(label)] ?? kind(label);
   const tokens = company ? makeTokens(seed, company.unit, roleOf) : null;
-  const cred = tokens ? (label, sid, ...key) => tokens.write(label, sid, key) : oldCred, checkCred = tokens ? tokens.read : oldCheck;
+  const made = tokens ? (label, sid, ...key) => tokens.write(label, sid, key) : oldCred, checkCred = tokens ? tokens.read : oldCheck;
+  // Every credential a page hands out is written down while trap.js listens, so that a
+  // later use of that very value names the page it came from. Answers are made in one
+  // go, without waiting, so one list at a time is enough.
+  let noted = null;
+  const cred = (label, sid, ...key) => { const token = made(label, sid, ...key); noted?.push({ label, sid, token }); return token; };
+  function noting(list, answer) { const was = noted; noted = list; try { return answer(); } finally { noted = was; } }
   const guest = tokens ? tokens.guest : guestCred;
   // Headers and cookie names by kind of system hold in the ordinary maze too; only its
   // tokens keep their one form, or every one already handed out would stop working.
@@ -283,7 +289,7 @@ export function makeWorld(seed, cfg) {
   // The defaults are the ordinary maze, and must not change.
   const world = { compact: company, tokens, looks, guest, isToken, epoch, roleOf, one: (...key) => person(int(9000, ...key)), member: (label, n, ...key) => person(int(9000, ...key)), heads: (label, usual) => usual,
     bank: (last) => `**** **** **** ${last}`, address: (asset, a, b) => `${asset === 'BTC' ? 'bc1q' : '0x'}${a}...${b}`, print: (...key) => hex(40, ...key), crypt: (h) => h,
-    size: (usual) => usual, every: (k, n, ...key) => n % k === int(k, ...key), sites: (label) => company?.sites(label) ?? SITES, geo, hooks, kind, freshHost, profile, themes: THEMES, company: cfg.company, brand: tokens ? tokens.brand : () => prefix.slice(0, 2), base, seed, hex, int, pick, chance, same, hostName, url, resolve, theme, otherTheme, child, childAs, childWide, isSite, makeLabel, cred, checkCred, date, daysAgo, nth, grown, latest, nightly, worked, patchedAt, daily, banked, coded, rising, pace, seen, lastAt, person, system, city, sealId, openId };
+    size: (usual) => usual, every: (k, n, ...key) => n % k === int(k, ...key), sites: (label) => company?.sites(label) ?? SITES, geo, hooks, kind, freshHost, profile, themes: THEMES, company: cfg.company, brand: tokens ? tokens.brand : () => prefix.slice(0, 2), base, seed, hex, int, pick, chance, same, hostName, url, resolve, theme, otherTheme, child, childAs, childWide, isSite, makeLabel, cred, checkCred, noting, date, daysAgo, nth, grown, latest, nightly, worked, patchedAt, daily, banked, coded, rising, pace, seen, lastAt, person, system, city, sealId, openId };
   if (!company) return world;
   const own = makeVariety(world, tokens, company);
   return Object.assign(world, { vary: own, bank: own.bank, address: own.address, print: own.print, crypt: own.crypt, one: own.one, heads: own.heads, member: (label, n) => own.member(label, n), size: (usual, scale, ...key) => own.size(scale, ...key), every: (k, n, ...key) => chance(1 / k, 'every', ...key, n) });

@@ -30,7 +30,7 @@ A real agent finding its way in, drawn from the visitor log with invented names.
 ## Quick start
 
 ```bash
-git clone https://github.com/colombo-77/Traphouse.git && cd traphouse
+git clone https://github.com/xxdesmus/Traphouse.git && cd Traphouse
 ```
 
 ```bash
@@ -244,6 +244,9 @@ docker compose exec traphouse node src/token.js              # in the container
 A new token works at once, without a restart, and signs everybody out. Only a hash of it is stored, in
 `data/dashboard-token`, so a lost token cannot be read back.
 
+The sign-in cookie was called `trapman_…` before the project became Traphouse and is `traphouse_…` now. A browser
+signed in before the update is asked for the token once more; the token itself still works.
+
 ### Network map
 
 The dashboard draws the network as one visitor, or one operator with all its addresses, has uncovered it, and adds hosts
@@ -371,7 +374,7 @@ On the server, get the code and start the script:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
-sudo git clone https://github.com/colombo-77/Traphouse.git /opt/traphouse
+sudo git clone https://github.com/xxdesmus/Traphouse.git /opt/traphouse
 sudo bash /opt/traphouse/deploy/setup.sh
 ```
 
@@ -491,13 +494,13 @@ Visits to the landing page stay at Cloudflare and do not appear on the dashboard
 - IP addresses are personal data in the EU, and the full capture holds more than that. Look at the logging
   rules that apply to you.
 - `robots.txt` turns away search engines, and known crawlers get a 404.
-- Found a security problem in Traphouse itself? Please [report it privately](https://github.com/colombo-77/Traphouse/security/advisories/new).
+- Found a security problem in Traphouse itself? Please [report it privately](https://github.com/xxdesmus/Traphouse/security/advisories/new).
   What counts as one is in [SECURITY.md](SECURITY.md).
 
 ## Ideas for later
 
 None of this is planned, so take whatever looks like fun. Pull requests are welcome, and so are small ones.
-Questions and half-finished thoughts fit in the [Discussions](https://github.com/colombo-77/Traphouse/discussions).
+Questions and half-finished thoughts fit in the [Discussions](https://github.com/xxdesmus/Traphouse/discussions).
 The house rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **A bigger world**
@@ -553,7 +556,7 @@ with ARTEX or the people behind it, and we do not endorse it or recommend using 
 - 2026-12-29, How-To Geek: [This new project locks AI hackers in an endless labyrinth](https://www.howtogeek.com/this-new-project-locks-ai-hackers-in-an-endless-labyrinth/), also on [Yahoo Tech](https://tech.yahoo.com/cybersecurity/articles/project-locks-ai-hackers-endless-162808192.html)
 - Hacker News: [the Show HN discussion](https://news.ycombinator.com/item?id=51102137)
 
-Seen Trapman somewhere else? Tell me in the [discussions](https://github.com/colombo-77/Trapman/discussions).
+Seen Traphouse, or Trapman as it was first called, somewhere else? Tell me in the [discussions](https://github.com/xxdesmus/Traphouse/discussions).
 
 ## Thanks
 

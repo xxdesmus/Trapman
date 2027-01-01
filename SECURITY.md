@@ -1,7 +1,7 @@
 # Security
 
 Found a security problem in Traphouse itself? Please
-[report it privately](https://github.com/colombo-77/trapman/security/advisories/new), not in an issue or a discussion.
+[report it privately](https://github.com/xxdesmus/Traphouse/security/advisories/new), not in an issue or a discussion.
 
 **Please do report:**
 

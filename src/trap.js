@@ -91,6 +91,33 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     return plainIp(req.socket.remoteAddress);
   }
 
+  // Every credential is a canary. Its exact value, and the page that showed it, are kept
+  // for a while, as a keyed hash and never the value itself, so that a later use names
+  // the lure it came from. What is kept is lost on a restart, as the buckets are.
+  // The first page to show a value keeps it: in the ordinary maze a host has one
+  // credential per session, whichever page names it, and the first one is where the
+  // visitor learned it.
+  const handed = new Map(), canaryKey = (token) => world.hex(16, 'canary', token);
+  function handOut(made, leaks, sid, from, path) {
+    for (const m of made) {
+      if (m.sid !== sid || !leaks.includes(m.label)) continue;
+      const k = canaryKey(m.token), had = handed.get(k);
+      // One still in use moves to the newest end, so the cap reaches an old one first.
+      handed.delete(k);
+      if (!had && handed.size >= 50000) handed.delete(handed.keys().next().value);
+      handed.set(k, had ?? { label: m.label, sid, from, path: path.slice(0, 120) });
+    }
+  }
+  // used: on its own host, by the session it was handed to. shared: on its own host, by
+  // another session, so it travelled. wrong_host: somewhere it does not open, which still
+  // says the visitor read the page. Only the first proves this visitor took this lure.
+  function canaryOf(token, label, issuer, sid) {
+    const h = token && token.length <= 400 ? handed.get(canaryKey(token)) : null;
+    if (!h) return null;
+    const action = h.label !== label || !issuer ? 'wrong_host' : issuer === sid ? 'used' : 'shared';
+    return { from: h.from, path: h.path, action, valid: action === 'used' };
+  }
+
   // A token of ours in any other place: under the wrong name, in quotes, in a body, or
   // tried on a host that does not exist. It still says whom it was given to.
   function strayIn(req, url, path, sent, own) {
@@ -133,7 +160,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     let path = url.pathname;
     try { path = decodeURIComponent(path); } catch { /* keep the raw form */ }
     const reveals = [], leaks = [];
-    let issuer = null, said = null, fresh = null, puzzle = null, stray = [], page = false, blocked = false, out;
+    let issuer = null, said = null, fresh = null, puzzle = null, bait = null, canary = null, lent = null, stray = [], page = false, blocked = false, out;
 
     const session = cookie.read(req.headers.cookie), cors = anyOrigin(world, host, req.headers.origin);
     const sent = await swallow(req), tooBig = sent === null;
@@ -163,12 +190,18 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
       techniques = [...new Set([...searched(), ...headerAttacks(req.headers), ...sidesteps(req.headers)])];
       const token = credential(req, url);
       issuer = world.checkCred(host.label, token, started);
+      canary = canaryOf(token, host.label, issuer, sid);
       const ctx = { host, path, q: url.searchParams, method: req.method, sid, auth: !!issuer, requestId, now: started, reveals: [], body: sent, type: req.headers['content-type'], authorization: req.headers.authorization };
       adapt.enter(host.label, started, telemetry.logFull);
+      const made = [];
       // Whatever a visitor sends: it gets an answer like any other, and a line in the log.
-      try { out = adapt.during(started, () => handle(ctx)); } catch (e) {
+      try { out = adapt.during(started, () => world.noting(made, () => handle(ctx))); } catch (e) {
         console.error('answer failed:', String(e?.stack ?? e).slice(0, 600));
         out = server(500, { type: 'text/plain', body: 'Internal Server Error\n' });
+        // The page that was being made is not the one sent: what it named or handed out
+        // went nowhere. An error page of a system itself may still carry a credential; this
+        // one is of the web server in front and carries nothing.
+        made.length = 0; ctx.reveals = []; ctx.bait = null;
       }
       if (ctx.said) said = ctx.said;
       const writable = (host.role === 'portal' && path === '/login') || path === '/v1/auth/guest' || (v && path === '/graphql') || (host.role === 'api' && path === '/v1/access-requests');
@@ -178,11 +211,11 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
       } else if (!v || METHODS.has(req.method)) {
         reveals.push(...new Set(ctx.reveals.map((r) => r.label)));
         leaks.push(...new Set(ctx.reveals.filter((r) => r.cred).map((r) => r.label)));
-        fresh = ctx.fresh || null; puzzle = ctx.puzzle || null;
+        fresh = ctx.fresh || null; puzzle = ctx.puzzle || null; bait = ctx.bait || null; lent = made;
         page = adapt.on && req.method === 'GET' && out.status === 200 && !!pageKind(out);
       }
       if (!issuer && !leaks.length && path !== '/v1/auth/guest' && firewall.blocks({ sid, label: host.label, techniques: alarming(), ts: started })) {
-        out = { ...blockPage(requestId), server: true }; blocked = true; page = false; fresh = null; puzzle = null;
+        out = { ...blockPage(requestId), server: true }; blocked = true; page = false; fresh = null; puzzle = null; bait = null;
         reveals.length = 0;
       }
     }
@@ -209,6 +242,9 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     const tag = still && `"${world.hex(16, 'etag', body.toString('latin1'))}"`, since = Date.parse(req.headers['if-modified-since'] || '');
     // Only a read can be answered with "you have it already": a POST always gets its answer.
     const unchanged = still && (req.method === 'GET' || req.method === 'HEAD') && (req.headers['if-none-match'] ? req.headers['if-none-match'].split(/\s*,\s*/).some((t) => t === tag || t === `W/${tag}` || t === '*') : since >= world.epoch);
+    // Only an answer to HEAD, a 204 and a 304 go without their body.
+    const carried = req.method !== 'HEAD' && out.status !== 204 && !unchanged;
+    let delivered = false;
     if (!res.destroyed) {
       // Every answer of a host carries the same set of headers, errors included.
       // A cookie comes with what the application itself answers, a page, its data or a login,
@@ -226,9 +262,16 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
         ...(unchanged ? {} : { 'Content-Type': out.type, ...(out.status === 204 ? {} : { 'Content-Length': body.length }) }), ...out.headers,
         ...(tooBig ? { Connection: 'close' } : {}),
       });
-      res.end(req.method === 'HEAD' || out.status === 204 || unchanged ? undefined : body);
+      res.end(carried ? body : undefined);
+      delivered = carried && body.length > 0;
       if (tooBig) res.once('finish', () => req.destroy());
     }
+    // reveals and leaks say what the answer offered, sent or not: that is what the request
+    // asked for. A canary and a bait revision say what the visitor was given, so they are
+    // kept only for a body that went out. One kept for a HEAD would name a page as the
+    // source of a value the visitor never saw.
+    if (delivered && lent) handOut(lent, leaks, sid, host.label, path);
+    if (!delivered) bait = null;
     // What is written down is what went out: a 304 is a 304 of no bytes.
     const status = unchanged ? 304 : out.status, bytes = req.method === 'HEAD' || unchanged ? 0 : body.length;
     if (out.skip) return;
@@ -247,9 +290,10 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
       ts: started, sid, ip: key, ua, method: req.method,
       host: host ? host.label : null, ...(host && (!host.entry || host.opened) ? { theme: world.theme(host.label) } : {}), path: path.slice(0, 300), status, bytes,
       auth: !!issuer, ...(more ? { more } : {}), ...(issuer ? { issuer } : {}), ...(reveals.length ? { reveals } : {}), ...(leaks.length ? { leaks } : {}),
+      ...(canary ? { canary_from: canary.from, canary_path: canary.path, canary_action: canary.action, ...(canary.valid ? { canary_valid: true } : {}) } : {}),
       ...(techniques.length ? { techniques } : {}), ...(params.length ? { params } : {}), ...(id ? { id: Number(id) } : {}),
       ...(host ? {} : { name: String(req.headers.host || '').slice(0, 80) }),
-      ...(bare ? { bare } : {}), ...(session && session !== sid ? { cookie: session } : {}), ...(stray.length ? { stray } : {}), ...(cors ? { cors: true } : {}), ...(host?.opened ? { role: host.role } : {}), ...(fresh ? { fresh } : {}), ...(blocked ? { blocked } : {}), ...(page ? { page } : {}), ...(puzzle ? { puzzle } : {}),
+      ...(bare ? { bare } : {}), ...(session && session !== sid ? { cookie: session } : {}), ...(stray.length ? { stray } : {}), ...(cors ? { cors: true } : {}), ...(host?.opened ? { role: host.role } : {}), ...(fresh ? { fresh } : {}), ...(blocked ? { blocked } : {}), ...(page ? { page } : {}), ...(puzzle ? { puzzle } : {}), ...(bait ? { bait_file: bait.file, bait_rev: bait.rev } : {}),
     };
     telemetry.record(ev);
     adapt.observe(ev);
