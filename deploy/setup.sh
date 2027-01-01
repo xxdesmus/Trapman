@@ -26,8 +26,8 @@ if [ ! -f "$ENV" ]; then
   [[ $company =~ ^[A-Za-z0-9][A-Za-z0-9\ .-]{1,58}$ ]] || die "use letters, digits, spaces, dots and hyphens"
   # Nobody has to know it, and nobody should: three random letters.
   prefix=$(letters)
-  read -rp "Kind of company, freight, payments, games, hospital or shop: " profile
-  [[ $profile == freight || $profile == payments || $profile == games || $profile == hospital || $profile == shop ]] || die "freight, payments, games, hospital or shop"
+  read -rp "Kind of company, freight, payments, games, hospital, shop or export: " profile
+  [[ $profile == freight || $profile == payments || $profile == games || $profile == hospital || $profile == shop || $profile == export ]] || die "freight, payments, games, hospital, shop or export"
   read -rp "Is a separate landing page hosted at $domain itself? (yes/no): " landing
   case $landing in yes) portal=app ;; no) portal= ;; *) die "yes or no" ;; esac
   umask 077

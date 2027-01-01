@@ -283,7 +283,7 @@ is one extra line in it. A visitor keeps its depth, since that is its place in t
 | `TRAP_SECRET` | generated | Another secret gives another maze |
 | `TRAP_DATA_DIR` | `data` | Where secret, log and captures are kept |
 | `TRAP_COMPANY` | `Tarnwick Freight` | Name on the website |
-| `TRAP_PROFILE` | `freight` | What the company does: `freight`, `payments` (crypto payments), `games` (a game studio that sells keys through partner shops), `hospital` (clinics that take referrals from partner practices) or `shop` (an online shop with pick-up points). Another one is another maze |
+| `TRAP_PROFILE` | `freight` | What the company does: `freight`, `payments` (crypto payments), `games` (a game studio that sells keys through partner shops), `hospital` (clinics that take referrals from partner practices), `shop` (an online shop with pick-up points) or `export` (a US forwarder shipping to the Gulf and Turkey). Another one is another maze |
 | `TRAP_LANGUAGE` | | Languages next to English, for `TRAP_COMPACT=1`: `tr` puts some parts of the group in Turkey. It changes people and mail, so set it before the first start |
 | `TRAP_PORTAL` | | Name of the maze's website, such as `app`, when a separate landing page is at the root of the domain |
 | `TRAP_TOKEN_PREFIX` | `twk` | Start of every token; the first two letters also name the cookie and the buckets. Changing it ends the hunts in progress |
@@ -381,7 +381,7 @@ It asks for:
 |---|---|
 | Domain of the trap | `TRAP_DOMAIN` |
 | Invented company name | `TRAP_COMPANY` |
-| Kind of company, `freight`, `payments`, `games`, `hospital` or `shop` | `TRAP_PROFILE` |
+| Kind of company, `freight`, `payments`, `games`, `hospital`, `shop` or `export` | `TRAP_PROFILE` |
 | Is a separate landing page hosted at the domain? | `TRAP_PORTAL=app` for yes |
 | Cloudflare API token | stored for certificate renewal |
 
