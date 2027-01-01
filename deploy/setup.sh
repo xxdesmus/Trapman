@@ -76,8 +76,10 @@ if [ ! -d "/etc/letsencrypt/live/$domain" ]; then
     (umask 077; mkdir -p /etc/letsencrypt; printf 'dns_cloudflare_api_token = %s\n' "$token" > "$CF")
   fi
   echo "Let's Encrypt asks you to accept its terms: https://letsencrypt.org/repository/"
+  # --agree-tos, or a run without a terminal (an ssh session from a deploy script)
+  # dies on the yes/no question with an EOFError.
   certbot certonly --dns-cloudflare --dns-cloudflare-credentials "$CF" --dns-cloudflare-propagation-seconds 30 \
-    --register-unsafely-without-email --cert-name "$domain" -d "$domain" -d "*.$domain" --deploy-hook 'systemctl reload nginx' \
+    --register-unsafely-without-email --agree-tos --cert-name "$domain" -d "$domain" -d "*.$domain" --deploy-hook 'systemctl reload nginx' \
     || die "no certificate. If the token was wrong, correct it in $CF and run this again"
 fi
 
