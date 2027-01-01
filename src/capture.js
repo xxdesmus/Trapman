@@ -2,6 +2,7 @@ import { mkdir, open, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { makeCookie } from './cookie.js';
+import { unescaped } from './traces.js';
 
 async function needsLineBreak(file) {
   const { size } = await file.stat();
@@ -63,7 +64,11 @@ export class Capture {
       for (const [day, line] of this.queue.splice(0)) days.set(day, (days.get(day) || '') + line);
       let error = null;
       for (const [day, lines] of days) {
-        try { await this.writeDay(day, lines); } catch (e) { error ??= e.code || String(e); }
+        try { await this.writeDay(day, lines); } catch (e) {
+          error ??= e.code || String(e);
+          // The records of a day that could not be written are lost, and counted.
+          this.dropped += lines.split('\n').length - 1;
+        }
       }
       this.error = error;
     }
@@ -100,8 +105,55 @@ export class Capture {
 const KEEP = 8192, PENDING = 16 * 1024 * 1024;
 const SECRET = '(?:pass|pwd|secret|cvv|cvc|card|iban|ssn)';
 const FORM = new RegExp(`((?:^|[?&;\\s])[^=&\\s]{0,60}${SECRET}[^=&\\s]{0,60}=)(\\[hidden:\\w+\\]|[^&\\s]+)`, 'gi');
-const JSONISH = new RegExp(`("[^"\\n]{0,60}${SECRET}[^"\\n]{0,60}"\\s{0,5}:\\s{0,5})("(?:[^"\\\\]|\\\\.)*"|[\\d.]+)`, 'gi');
-const PART = new RegExp(`(name="[^"\\n]{0,60}${SECRET}[^"\\n]{0,60}"[^\\n]{0,200}\\n(?:[^\\r\\n]{1,200}\\r?\\n){0,4}\\r?\\n)([^\\r\\n]+)`, 'gi');
+// An array of strings after the key is read with a single space run and an optional
+// comma, never two overlapping runs: "  ,  " could be split in many ways and a long
+// row of spaces would be tried from every position in it.
+const JSONISH = new RegExp(`("[^"\\n]{0,60}${SECRET}[^"\\n]{0,60}"\\s{0,5}:\\s{0,5})("(?:[^"\\\\]|\\\\.)*"|[\\d.]+|\\[(?:"(?:[^"\\\\]|\\\\.)*"\\s*(?:,\\s*)?){0,20}\\])`, 'gi');
+// A multipart part names its field, then sends a few header lines, an empty line and
+// the value. The name and the tail are walked with indexOf instead of one pattern:
+// as a pattern, a long run of name letters was tried again at every `name=` in it,
+// and a row of blank lines made the header loop try every way of covering them.
+const SECRET_RE = new RegExp(SECRET, 'i');
+const PART_NAME = /name=(?:"([^"\n]{1,200})"|([^\s"=]{1,200}))/gi;
+// One part: the rest of the line the name is on, up to four header lines, the empty
+// line, then the value. Everything is looked for inside a window of fixed size, so a
+// long line of `name=` costs the same at every one of them.
+const PART_WINDOW = 200 + 4 * 202 + 2 + 4096;
+function hideParts(s, test, hide) {
+  if (!/name=/i.test(s)) return s;
+  let out = '', done = 0;
+  PART_NAME.lastIndex = 0;
+  for (let m; (m = PART_NAME.exec(s));) {
+    if (!test(m[1] ?? m[2])) continue;
+    const win = s.slice(m.index, m.index + PART_WINDOW);
+    // The line the name is on must end within the bound the old pattern had.
+    const end = win.indexOf('\n');
+    if (end < 0 || end > 200 + m[0].length) continue;
+    // Header lines, then the empty line. Without the empty line this is not a part,
+    // and the text after it is not its value.
+    let at = end + 1, blank = -1;
+    for (let n = 0; n <= 4; n++) {
+      if (win[at] === '\n') { blank = at; break; }
+      if (win[at] === '\r' && win[at + 1] === '\n') { blank = at + 1; break; }
+      const next = win.indexOf('\n', at);
+      if (next < 0 || next - at > 201) break;
+      at = next + 1;
+    }
+    if (blank < 0) continue;
+    const from = blank + 1;
+    // The value runs to the end of its line, wherever that is: reading it from the
+    // window alone cut a long password off at the window's edge and left the rest.
+    const start = m.index + from;
+    const nl = s.indexOf('\n', start);
+    let to = nl < 0 ? s.length : nl;
+    if (s[to - 1] === '\r') to--;
+    if (to <= start) continue;
+    out += s.slice(done, start) + hide(s.slice(start, to));
+    done = to;
+    PART_NAME.lastIndex = done;
+  }
+  return out + s.slice(done);
+}
 
 function luhn(digits) {
   let sum = 0;
@@ -142,7 +194,8 @@ const OPEN = new RegExp(QUOTE, 'iy'), VALUE = /(?:(?!%2[0267]|%0[AD]|\\["'nrtu])
 const TAG = /(<(?:[\w-]{1,20}:)?(?:passw|pwd|secret)[\w-]{0,40}(?:\s[^<>]{0,300})?>(?:<!\[CDATA\[)?)((?:(?!\]\]>)[^<]){1,300})(?=\]\]>|<\/)/gi, BEARER = /(\bbearer(?: |%20|\+))((?:[\w+/=.~-]|%2[BF]|%3D){16,})/gi, BASIC = /(\bbasic(?: |%20|\+))([\w+/=-]{6,})/gi;
 // WordPress and its like take a name and then a password, both without a label.
 const RPC = /<(?:value|string)>\s{0,9}(?:wp|metaWeblog|blogger|mt)\.\w|<methodName>\s{0,9}(?:wp|metaWeblog|blogger|mt)\./, RPC_PASS = /(?<=<string>[^<]{1,200}<\/string>\s{0,20}<\/value>\s{0,20}(?:<\/param>\s{0,20}<param>\s{0,20})?<value>\s{0,20}<string>)[^<]{1,200}/g;
-const PART_KEY = new RegExp(`(name="[^"\\n]{0,60}${TOKEN}[^"\\n]{0,60}"[^\\n]{0,200}\\n(?:[^\\r\\n]{1,200}\\r?\\n){0,4}\\r?\\n)([^\\r\\n]+)`, 'gi');
+// Same walk as PART, for a token name.
+const TOKEN_RE = new RegExp(TOKEN, 'i');
 // Long enough, and neither a path nor a piece of SQL.
 const isKey = (v) => v.length >= 16 && /^(?:[\w+/=.~-]|\\\/|%2[BF]|%3D)+$/i.test(v) && !/\.\.|\+(?:union|select|and|or|order|from|sleep|where)\+/i.test(v);
 function hideNamed(s, hide) {
@@ -232,6 +285,132 @@ function hideLists(s, hide) {
   return parts.join('');
 }
 
+// A name or the sign after it may be written with escapes once or twice more. The name
+// is read after undoing them, so that an encoded one is caught as well. Scanned, not
+// matched: a run of escapes must not be tried as a name from every position in it.
+// One rule for a name written with escapes, as the branch this replaces had: a name of
+// ours is followed by a value that looks like a credential. The path in front of a
+// query is not part of a name (see the boundary below), which is what keeps
+// `/api/token?grant_type=client_credentials` from being read as a token name.
+// `token` may end a name (accessToken, refreshToken), but a name that carries on after
+// it is another field: `token_type` says what a token is, and the word behind it is
+// not a credential. `token_type` has an `_` after it, `accessToken` does not.
+const ENCODED_NAME = /pass|pwd|secret|cvv|cvc|card|iban|ssn|(?:token|api[_-]?key|access[_-]?key|private[_-]?key)(?![a-z_])/i;
+const SEPARATORS = ['%253D', '%253d', '%253A', '%253a', '%3D', '%3d', '%3A', '%3a'];
+// A name is one run of name characters, so the run starts where the last one ended and
+// the scan never looks back further than the name in front of a separator. That is
+// what keeps this a single pass over the string, however many escapes it holds. A
+// bracket is part of the run (`user[p%61ssword]=`), and so is a `+`, which is how a
+// space is written in a query: `p%61ssword+confirm=` is one name.
+const NAME_CHAR = /[\w%.\][+-]/;
+// An escaped query delimiter ends a name, as the plain one does: in
+// `%2Fapi%2Ftoken%3Fgrant_type%3Dclient_credentials` the name is `grant_type`, not the
+// whole path in front of it. Both cases of the hex digits count.
+const NAME_BREAK = ['%3f', '%26', '%20', '%2f', '%23', '%3b', '%09'];
+// The longest value that is read behind an escaped separator. A value that reaches
+// this far is still hidden, but only this much of it is looked at: a longer run is not
+// a credential, and reading it would be done again at every separator in the text.
+const VALUE_MAX = 4096;
+const NAMED = new Map(); // a chunk that was looked at once is not decoded again
+// What the plain rule accepts as a value behind a name: a key, or something at least
+// eight characters long that looks like one. `token_type=access_token` is a word, and
+// a word is neither.
+const looksValue = (v) => isKey(v) || (v.length >= 8 && /^[\w+/=.~-]+$/.test(v) && !/\.\.|\+(?:union|select|and|or|order|from|sleep|where)\+/i.test(v));
+// An escaped separator inside a value ends it: `%26` is an escaped `&`, and `%3F` an
+// escaped `?`. Without this, `p%61ssword%3Dsecret%26mode%3Dreadonly` read the whole
+// tail as one value, failed its test, then treated `secret%26mode` as a name.
+const VALUE_END = /%26|%3f|&|;|[\s"]/i;
+// How far a value behind an escaped name is looked at. A credential is shorter than
+// this; a run that reaches it is read on to its end only when its start can be one.
+const PROBE = 128;
+// The whole value behind a separator, taken from the original text without copying.
+// It stops at the same characters VALUE_END does, so a value that ends at `;` is not
+// read on to the end of the text: a row of `card%3D...;` stays one pass.
+const RUN = /(?:[^&;\s"%]|%(?!26|3f)[0-9a-f]{2}|%(?![0-9a-f]{2}))*/iy;
+function hideEncoded(s, hide) {
+  if (!s.includes('%')) return s;
+  let out = '', done = 0, runStart = 0;
+  // Only what follows a boundary is a name. A path or a question mark is not one:
+  // `GET /?giftcard%3Davailable` is a path segment, not a field called `giftcard`.
+  let boundary = true;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    const sep = c === '=' ? '=' : c === '%' ? SEPARATORS.find((k) => s.startsWith(k, i)) : null;
+    if (!sep) {
+      // An escaped delimiter ends the run: what stands after it is the next name.
+      if (c === '%' && NAME_BREAK.some((k) => s.slice(i, i + 3).toLowerCase() === k)) { i += 2; runStart = i + 1; boundary = true; continue; }
+      // A '%' that is not a separator, and the rest of a name, stay inside the run.
+      if (c === '%' || NAME_CHAR.test(c)) continue;
+      // A `?` starts the query, so the first field after it is a name like any other:
+      // `/?t%6Fken=...` must be caught. A space before it means the path is not a name.
+      boundary = c === '&' || c === ';' || c === ' ' || c === '\t' || c === '"' || c === "'" || c === '?';
+      runStart = i + 1;
+      continue;
+    }
+    // A name may end in a bracket, or in two: `user[p%61ssword]=` and `p%61ssword[]=`.
+    let end = i;
+    while (end > runStart && (s[end - 1] === ']' || s[end - 1] === '[')) end--;
+    const chunk = s.slice(runStart, end);
+    if (boundary && chunk && chunk.length <= 120 && !/%25/.test(chunk)) {
+      let named = NAMED.get(chunk);
+      if (named === undefined) {
+        // Cheap first: the plain name is there without any escape to undo.
+        named = ENCODED_NAME.test(chunk);
+        if (!named && chunk.includes('%')) {
+          let plain = chunk; try { plain = unescaped(unescaped(chunk)); } catch { /* keep the raw form */ }
+          named = ENCODED_NAME.test(plain);
+        }
+        if (NAMED.size >= 500) NAMED.clear();
+        NAMED.set(chunk, named);
+      }
+      // The name is one of ours, so its value is read here and nowhere else. A short
+      // head decides it: characters that can be a credential, and no `%`, which is
+      // what `card%3Dcard%3D...` is not. A head that fills the 64 characters means the
+      // value goes on, and only then is the rest of it read. So a row of `card%3D`
+      // costs the same at every separator, and a key of any length is still hidden.
+      if (named) {
+        // The value is read from a window of PROBE characters. A delimiter inside it
+        // ends the value. A window with no delimiter is only the start of a longer
+        // credential when every character in it can be one, which is what a row of
+        // `card%3D` is not: there the read stays inside the window at every separator.
+        const from = i + sep.length;
+        const win = s.slice(from, from + PROBE);
+        const cut = win.search(VALUE_END);
+        let value = cut === 0 ? null : cut > 0 ? win.slice(0, cut) : win;
+        // A window that is full and has no delimiter may be one long credential, and it
+        // is read on only when the whole window is made of characters a credential can
+        // be. The last two are left out, as they may be half of an escape. A row of
+        // `card%3D` fails this at its first `%3D`, which is what keeps it linear.
+        if (value && cut < 0 && win.length === PROBE && /^(?:[\w+/=.~-]|%2[BFbf])*$/.test(win.slice(0, PROBE - 2))) {
+          RUN.lastIndex = from;
+          const run = RUN.exec(s)?.[0] ?? win;
+          const at = run.search(VALUE_END);
+          value = at > 0 ? run.slice(0, at) : run;
+        }
+        // `value` is null when the separator is followed by nothing of the sort, and
+        // then nothing is hidden at all. A key carries at most two `%3D` (base64
+        // padding): a row of `card%3D` is escaped separators, and `isKey` would take
+        // the whole row for one long key.
+        const padded = value ? (value.match(/%3D/gi) ?? []).length : 0;
+        const wanted = !!value && padded <= 2 && (isKey(value) || looksValue(value));
+        if (wanted) {
+          out += s.slice(done, from) + hide(value);
+          done = i = from + value.length;
+          // A value that ended at a delimiter is followed by the next field, so its
+          // name starts there: `p%61ssword%3Dsecret%26t%6Fken%3Dkey` finds both.
+          boundary = true;
+          runStart = i + 1;
+          continue;
+        }
+      }
+    }
+    // Not a name this time: the next name starts after the separator.
+    i += sep.length - 1;
+    runStart = i + 1;
+  }
+  return out + s.slice(done);
+}
+
 // Attackers try passwords, cards and mailboxes stolen from other people. Such a
 // value is replaced by a keyed mark: the same value gives the same mark, so that
 // reuse shows, and it cannot be turned back without the secret.
@@ -242,9 +421,13 @@ export function makeCensor(world) {
   const hide = (v) => (own.test(v) || /^(?:eyJ[\w-]+\.)?\[hidden:\w+\]$/.test(v) ? v : mark(v));
   const base = `.${String(world.base).replace(/:\d+$/, '').toLowerCase()}`, ours = (host) => `.${host.toLowerCase()}`.endsWith(base);
   const free = (s) => {
-    let out = s.replace(JWT, (_, head, rest) => head + mark(rest)).replace(KEYS, mark).replace(PART_KEY, (all, k, v) => (isKey(v) ? k + hide(v) : all)).replace(TAG, (_, k, v) => k + hide(v));
+    let out = s.replace(JWT, (_, head, rest) => head + mark(rest)).replace(KEYS, mark);
+    out = hideParts(out, (name) => TOKEN_RE.test(name), (v) => (isKey(v) ? hide(v) : v)).replace(TAG, (_, k, v) => k + hide(v));
+    out = hideEncoded(out, hide);
     if (RPC.test(out)) out = out.replace(RPC_PASS, hide);
-    out = hideNamed(out, hide).replace(BEARER, (all, k, v, i, s) => (s.startsWith('[hidden:', i + all.length) ? all : k + hide(v))).replace(BASIC, (all, k, v) => (Buffer.from(v, 'base64').includes(58) ? k + mark(v) : all));
+    // A card number may be written with dots as well as with spaces and dashes.
+    out = hideNamed(out, hide).replace(BEARER, (all, k, v, i, s) => (s.startsWith('[hidden:', i + all.length) ? all : k + hide(v))).replace(BASIC, (all, k, v) => (Buffer.from(v, 'base64').includes(58) ? k + mark(v) : all))
+      .replace(/(?<![\w-])\d{4}(?:\.\d{4}){3}(?![\w-])/g, (n) => (luhn(n.replace(/\D/g, '')) ? mark(n.replace(/\D/g, '')) : n));
     out = out.replace(IN_PLAIN_URL, (all, k, host, v) => (/^[^%]*\.|^localhost$|^$/i.test(host) && PORT.test(v) || /^\d{1,5}[?&]/.test(v) ? all : k + hide(v)));
     out = out.replace(IN_URL, (all, k, host, v) => (/\.|^localhost$|^$/i.test(host) && PORT.test(v) || /^\d{1,5}[?&]/.test(v) ? all : k + hide(v)));
     return hideMailPasswords(hideLists(out, hide), hide);
@@ -252,7 +435,8 @@ export function makeCensor(world) {
   // The part behind the @ stays. So do the people of the maze, and http://known.example@other.
   const mailboxes = (s) => s.replace(MAILBOX, (all, v, at, host, i) => (ours(host) || /^(?:git|root|\d{1,5}|\W+)$/i.test(v) || own.test(v) || /(?:\/\/|%2F%2F)$/i.test(s.slice(Math.max(0, i - 6), i)) ? all : mark(v.toLowerCase()) + at + host));
   const text = (s, login = false, named = false) => {
-    let out = hidePrivateKeys(String(s), mark).replace(FORM, (_, k, v) => k + hide(v)).replace(JSONISH, (_, k, v) => `${k}"${hide(v.replace(/^"|"$/g, ''))}"`).replace(PART, (_, k, v) => k + hide(v))
+    let out = hidePrivateKeys(String(s), mark).replace(FORM, (_, k, v) => k + hide(v)).replace(JSONISH, (_, k, v) => `${k}${/^\[/.test(v) ? `[${v.slice(1, -1).replace(/"(?:[^"\\]|\\.)*"/g, (q) => `"${hide(q.slice(1, -1))}"`)}]` : `"${hide(v.replace(/^"|"$/g, ''))}"`}`);
+    out = hideParts(out, (name) => SECRET_RE.test(name), hide)
       .replace(/(?<![\w-])\d(?:[ -]?\d){12,18}(?![\w-])/g, (n) => (luhn(n.replace(/\D/g, '')) ? mark(n.replace(/\D/g, '')) : n));
     // Accounts for payments that visitors bring along belong to somebody.
     out = free(hideAccounts(out, mark));
@@ -265,7 +449,8 @@ export function makeCensor(world) {
       return rest.length ? `${scheme} ${own.test(v) ? v : mark(v)}` : mark(value);
     }
     if (name === 'cookie') return value.split(/;\s*/).map((c) => { const i = c.indexOf('='); return i < 0 ? mark(c) : cookie.mine(c) ? c : `${c.slice(0, i)}=${mark(c.slice(i + 1))}`; }).join('; ');
-    if (/token|api-?key|(?:auth|functions)-key|secret|password/.test(name)) return own.test(value) ? value : mark(value);
+    // Short names of their own count as well: x-pass, passphrase and such.
+    if (/token|api-?key|(?:auth|functions)-key|secret|password|passphrase|(?:^|[a-z-])pass$/.test(name)) return own.test(value) ? value : mark(value);
     // Honest crawlers say here whom to write to.
     return text(value, false, name === 'user-agent' || name === 'from');
   };
