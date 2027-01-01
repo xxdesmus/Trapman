@@ -249,6 +249,9 @@ export function makeVariety(world, tokens, company) {
     const { label } = ctx.host, key = at(label);
     if (/^application\/json/.test(out.type) && int(2, 'indent', ...key)) return { ...out, body: JSON.stringify(JSON.parse(out.body)) + (int(2, 'line', ...key) ? '\n' : '') };
     if (!/^text\/html/.test(out.type) || !out.body.startsWith('<!doctype')) return out;
+    // The public website brings its own header, main and footer; wrapping it again would
+    // nest a second <main> inside the first.
+    if (out.body.includes('<main>')) return { ...out, body: out.body.replace('/assets/site.css"', () => `/assets/site.css?v=${hex(6, 'css-v', ...key)}"`) };
     const wrap = pick(['main', 'div class="content"', 'div id="page"', 'section', 'div class="wrap"'], 'wrap', ...key), tag = wrap.split(' ')[0];
     const foot = [`<footer>${tokens.brand(label)} ${1 + int(9, 'foot', ...key)}.${int(30, 'foot2', ...key)}</footer>`, '', `<!-- ${label} -->`][int(3, 'foot3', ...key)];
     return { ...out, body: out.body.replace('/assets/site.css"', () => `/assets/site.css?v=${hex(6, 'css-v', ...key)}"`).replace('<body>', () => `<body>${pick(['', '\n'], 'nl', ...key)}<${wrap}>`).replace('</body>', () => `</${tag}>${foot}</body>`) };

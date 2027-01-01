@@ -17,11 +17,80 @@ const xml = (body, status = 200) => ({ status, type: 'application/xml', body: `<
 const page = (title, body, status = 200) => ({
   status, type: 'text/html; charset=utf-8',
   body: `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><link rel="stylesheet" href="/assets/site.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="stylesheet" href="/assets/site.css"></head>
 <body>${body}</body></html>
 `,
 });
 const link = (href, label) => `<a href="${esc(href)}">${esc(label)}</a>`;
+// The public website's stylesheet. One file, hand-written, as a company of this size has it.
+const STYLESHEET = `:root{--ink:#1d2733;--muted:#5c6b7a;--line:#d9e0e7;--brand:#12395c;--accent:#0f6ab0;--bg:#fff;--soft:#f4f7fa}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Helvetica Neue",Helvetica,Arial,sans-serif}
+img{max-width:100%;height:auto}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:64rem;margin:0 auto;padding:0 1.25rem}
+header.site{background:var(--brand);color:#fff}
+header.site .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.5rem;padding:.9rem 1.25rem}
+header.site .brand{font-size:1.0625rem;font-weight:700;letter-spacing:.02em;color:#fff}
+header.site .brand small{display:block;font-size:.6875rem;font-weight:400;letter-spacing:.12em;text-transform:uppercase;opacity:.72}
+header.site nav{margin-left:auto;display:flex;flex-wrap:wrap;gap:.25rem .1rem}
+header.site nav a{color:#dce6ef;padding:.45rem .7rem;border-radius:3px;font-size:.9375rem}
+header.site nav a:hover{background:rgba(255,255,255,.12);text-decoration:none}
+header.site nav a.here{color:#fff;background:rgba(255,255,255,.18)}
+main{display:block}
+section{padding:2.5rem 0}
+section.hero{background:linear-gradient(180deg,var(--soft),#fff);border-bottom:1px solid var(--line)}
+section.hero h1{font-size:2.125rem;line-height:1.2;margin:0 0 .75rem;max-width:38rem}
+section.hero p.lead{font-size:1.125rem;color:var(--muted);margin:0 0 1.5rem;max-width:44rem}
+h2{font-size:1.375rem;margin:0 0 1rem}
+h3{font-size:1.0625rem;margin:0 0 .35rem}
+p{margin:0 0 1rem}
+.crumbs{font-size:.8125rem;color:var(--muted);margin:0 0 1rem}
+.byline{color:var(--muted);font-size:.875rem;margin:0 0 1.25rem}
+.btn{display:inline-block;background:var(--accent);color:#fff;padding:.7rem 1.2rem;border-radius:3px;font-weight:600}
+.btn:hover{background:#0c588f;text-decoration:none}
+.btn.ghost{background:none;color:var(--accent);border:1px solid var(--accent)}
+.grid{display:grid;gap:1.25rem;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));margin:0;padding:0;list-style:none}
+.card{border:1px solid var(--line);border-radius:4px;padding:1.1rem 1.2rem;background:#fff}
+.card p{color:var(--muted);font-size:.9375rem;margin:0}
+.stats{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));margin:0;padding:0;list-style:none}
+.stats b{display:block;font-size:1.75rem;line-height:1.1;color:var(--brand)}
+.stats span{color:var(--muted);font-size:.875rem}
+table{border-collapse:collapse;width:100%;font-size:.9375rem}
+th,td{text-align:left;padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:.8125rem;text-transform:uppercase;letter-spacing:.04em}
+ul.news{list-style:none;margin:0;padding:0}
+ul.news li{padding:.7rem 0;border-bottom:1px solid var(--line)}
+ul.news time{color:var(--muted);font-size:.8125rem;display:block}
+form{max-width:26rem}
+label{display:block;margin:0 0 .9rem;font-size:.875rem;color:var(--muted)}
+input,select,textarea{display:block;width:100%;margin-top:.3rem;padding:.6rem .7rem;border:1px solid var(--line);border-radius:3px;font:inherit;color:var(--ink);background:#fff}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+button{background:var(--accent);color:#fff;border:0;border-radius:3px;padding:.7rem 1.2rem;font:inherit;font-weight:600;cursor:pointer}
+button:hover{background:#0c588f}
+.note{background:var(--soft);border-left:3px solid var(--accent);padding:.9rem 1.1rem;margin:0 0 1.25rem;font-size:.9375rem}
+.error{background:#fdf2f2;border-left:3px solid #b4241f;padding:.9rem 1.1rem;margin:0 0 1.25rem}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.875rem}
+pre{background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:1rem;overflow:auto}
+footer.site{background:var(--brand);color:#c8d6e3;margin-top:3rem;padding:2.25rem 0 1.5rem;font-size:.875rem}
+footer.site .cols{display:grid;gap:1.5rem;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));margin-bottom:1.5rem}
+footer.site h4{color:#fff;font-size:.75rem;letter-spacing:.1em;text-transform:uppercase;margin:0 0 .6rem}
+footer.site ul{list-style:none;margin:0;padding:0}
+footer.site li{padding:.15rem 0}
+footer.site a{color:#c8d6e3}
+footer.site .legal{border-top:1px solid rgba(255,255,255,.16);padding-top:1.1rem;display:flex;flex-wrap:wrap;gap:.5rem 1.5rem}
+@media (max-width:44rem){
+  header.site .wrap{padding:.7rem 1rem}
+  header.site nav{margin-left:0;width:100%}
+  header.site nav a{padding:.4rem .55rem;font-size:.875rem}
+  section{padding:1.75rem 0}
+  section.hero h1{font-size:1.625rem}
+  section.hero p.lead{font-size:1rem}
+  .wrap{padding:0 1rem}
+}
+`;
 const list = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 const num = (v, def, max) => (/^\d{1,9}$/.test(v ?? '') ? Math.min(Number(v), max) : def);
 // Pages count from 1, whatever is asked.
@@ -70,7 +139,21 @@ export function makeServices(world, adapt = null) {
     const c = known(ctx, world.childAs('www', 'vault', key, 'tool', key), true, ['tool', key]);
     return { status: 200, type: 'text/javascript', body: `window.__TOOL={endpoint:"${c.url}/v1/${t.collection}",headers:{Authorization:"Bearer ${c.token}"},readOnly:true};\n// ${world.one('tool', key).login}: token belongs in the session, not in here\n` };
   }
-  const nav = `<nav>${[['/', 'Home'], ['/services', 'Services'], [profile.lookup.path, profile.lookup.title], ['/news', 'News'], ['/developers', 'Developers'], ['/login', 'Customer login']].map(([h, l]) => link(h, l)).join(' ')}</nav><script src="/assets/app.js"></script>`;
+  // The chrome of the public website. The nav is the one the pages have always had; the
+  // header and footer are what a real company site carries, and every word of them comes
+  // from the profile so that no other trade's words can leak into this one.
+  const NAV = [['/', 'Home'], ['/services', 'Services'], [profile.lookup.path, profile.lookup.title], ['/news', 'News'], ['/developers', 'Developers'], ['/login', 'Customer login']];
+  // The site is the only host with a browser front end, so the chrome is written once.
+  const brandName = world.company;
+  const brandMark = brandName.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
+  const nav = `<header class="site"><div class="wrap"><a class="brand" href="/">${esc(brandName)}<small>${esc(profile.type === 'Shipment' ? 'Freight forwarding' : profile.type === 'Transfer' ? 'Payment services' : profile.type === 'Referral' ? 'Clinic group' : profile.type === 'Order' ? 'Online retail' : 'Services')}</small></a><nav>${NAV.map(([h, l]) => link(h, l)).join('')}</nav></div></header><script src="/assets/app.js"></script>`;
+  // The footer of the public website: the services, the lookup and the legal line.
+  const foot = `<footer class="site"><div class="wrap"><div class="cols"><div><h4>${esc(brandName)}</h4><ul><li>${esc(profile.headline)}</li></ul></div><div><h4>${esc(profile.lookup.title)}</h4><ul><li>${link(profile.lookup.path, profile.lookup.title)}</li><li>${link('/developers', 'Partner API')}</li></ul></div><div><h4>Company</h4><ul><li>${link('/news', 'News')}</li><li>${link('/services', 'Services')}</li><li>${link('/login', 'Customer login')}</li></ul></div></div><div class="legal"><span>&copy; ${esc(brandName)}</span><span>${esc(profile.newsEnd)}</span></div></div></footer>`;
+  // Every page of the website is wrapped the same way: chrome, main, footer.
+  const shell = (body) => `${nav}<main>${body}</main>${foot}`;
+  const crumbs = (...parts) => `<p class="crumbs"><a href="/">Home</a>${parts.map(([h, l]) => ` / ${l ? link(h, l) : esc(h)}`).join('')}</p>`;
+  // Who a service is for, in the profile's own words: its client list and its buyers.
+  const clientsPhrase = (s) => `${profile.clients.slice(0, 3).join(', ')} and ${profile.buyers[0]} partners`;
   // The notes on a repository that editors and coding tools read by themselves. The web
   // root is a checkout (its .git answers too), so they lie there with the rest of it.
   // They are plain notes for the next person on the project and tell nobody what to do;
@@ -143,24 +226,49 @@ Revision ${rev}
   function portal(ctx) {
     const { path, q } = ctx;
     switch (path) {
-      case '/': return page(world.company, `${nav}<h1>${esc(profile.headline)}</h1><p>${esc(profile.intro)}</p>${list(['/services', profile.lookup.path, '/news'].map((p) => link(p, p.slice(1))))}`);
-      case '/services': return page('Services', `${nav}<h1>Services</h1>${list(profile.services.map(esc))}`);
+      case '/': {
+        // The front page of a real company: a hero, what it does, the numbers it is proud
+        // of, and the way in. Every word comes from the profile.
+        const { clients, buyers, services } = profile;
+        const hero = `<section class="hero"><div class="wrap"><h1>${esc(profile.headline)}</h1><p class="lead">${esc(profile.intro)}</p><p><a class="btn" href="${profile.lookup.path}">${esc(profile.lookup.title)}</a> <a class="btn ghost" href="/services">${esc('Services')}</a></p></div></section>`;
+        const cards = `<section><div class="wrap"><h2>${esc('What we do')}</h2><ul class="grid">${services.map((s) => `<li class="card"><h3>${esc(s)}</h3><p>${esc(`${s} for ${clients.slice(0, 3).join(', ').toLowerCase()} and ${buyers[0].toLowerCase()} partners.`)}</p></li>`).join('')}</ul></div></section>`;
+        // Only the fields every geography has: origin/destination exist for one profile only.
+        const facts = `<section><div class="wrap"><h2>${esc('At a glance')}</h2><ul class="stats"><li><b>${esc(String(world.geo.home.length))}</b><span>${esc(`${profile.sites[0]} sites we run`)}</span></li><li><b>${esc(String(world.geo.sites.length))}</b><span>${esc('places in our network')}</span></li><li><b>${esc(String(services.length))}</b><span>${esc('services')}</span></li></ul></div></section>`;
+        const recent = `<section><div class="wrap"><h2>${esc('Latest news')}</h2><ul class="news">${Array.from({ length: 3 }, (_, i) => { const n = (V ? newPosts(ctx) : 0) + i; return `<li>${link(`/news/${V ? POSTS - n : n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`)}</li>`; }).join('')}</ul><p><a href="/news">${esc('All news')}</a></p></div></section>`;
+        return page(world.company, shell(`${hero}${cards}${facts}${recent}`));
+      }
+      case '/services': {
+        const rows = profile.services.map((s) => `<tr><td>${esc(s)}</td><td>${esc(`${clientsPhrase(s)}`)}</td></tr>`);
+        return page('Services', shell(`<section><div class="wrap">${crumbs(['Services'])}<h1>${esc('Services')}</h1><p class="lead">${esc(profile.intro)}</p><table><thead><tr><th>${esc('Service')}</th><th>${esc('For')}</th></tr></thead><tbody>${rows.join('')}</tbody></table><p style="margin-top:1.5rem">${link('/developers', 'Partner API')} &middot; ${link(profile.lookup.path, profile.lookup.title)}</p></div></section>`));
+      }
       case '/developers': {
         const api = known(ctx, 'api', false);
-        return page('Developers', `${nav}<h1>Partner API</h1><p>${profile.api}</p>${list([link(`${api.url}/docs`, 'Reference'), link(`${api.url}/openapi.json`, 'OpenAPI document')])}<p>Guest tokens are issued by <code>POST ${esc(api.url)}/v1/auth/guest</code>.</p>`);
+        return page('Developers', shell(`<section><div class="wrap">${crumbs(['Developers'])}<h1>${esc('Partner API')}</h1><p class="lead">${esc(profile.api)}</p><h2>${esc('Getting started')}</h2><p>${esc(`Every call is made against ${api.url} with a bearer token. Tokens are issued per ${profile.client} and per integration.`)}</p><pre>curl -sS -X POST ${esc(api.url)}/v1/auth/guest \\
+  -H 'content-type: application/json' \\
+  -d '{"${esc(profile.client)}":"your-account"}'
+
+curl -sS ${esc(api.url)}${esc(ITEMS)} \\
+  -H "authorization: Bearer $TOKEN"</pre><h2>${esc('Reference')}</h2><ul class="news"><li>${link(`${api.url}/docs`, 'Endpoint reference')}</li><li>${link(`${api.url}/openapi.json`, 'OpenAPI document')}</li></ul><p class="note">${esc('Guest tokens are issued by')} <code>POST ${esc(api.url)}/v1/auth/guest</code>.</p></div></section>`));
       }
       case '/login':
         return ctx.method === 'POST'
-          ? page('Customer login', `${nav}<h1>Customer login</h1><p>Wrong e-mail address or password. Reference ${esc(ctx.requestId)}.</p>`, 401)
-          : page('Customer login', `${nav}<h1>Customer login</h1><form method="post" action="/login"><label>E-mail <input name="email"></label> <label>Password <input type="password" name="password"></label> <button>Log in</button></form>`);
+          ? page('Customer login', shell(`<section><div class="wrap">${crumbs(['Customer login'])}<h1>${esc('Customer login')}</h1><p class="error">${esc(`Wrong e-mail address or password. Reference ${ctx.requestId}.`)}</p><form method="post" action="/login"><label>E-mail <input name="email" type="email" autocomplete="username"></label> <label>Password <input type="password" name="password" autocomplete="current-password"></label> <button>Log in</button></form><p>${link('/register', 'Open an account')} &middot; ${esc(profile.register)}</p></div></section>`), 401)
+          : page('Customer login', shell(`<section><div class="wrap">${crumbs(['Customer login'])}<h1>${esc('Customer login')}</h1><p class="lead">${esc(`Sign in to see your ${profile.item}s, documents and invoices.`)}</p><form method="post" action="/login"><label>E-mail <input name="email" type="email" autocomplete="username"></label> <label>Password <input type="password" name="password" autocomplete="current-password"></label> <button>Log in</button></form><p>${link('/register', 'Open an account')} &middot; ${esc(profile.register)}</p></div></section>`));
       case profile.lookup.path: {
         const ref = (q.get('ref') || '').slice(0, 40);
         const found = ref.startsWith(profile.ref) && /^\d{6}$/.test(ref.slice(2)) ? shipment('api', Number(ref.slice(2)), ctx) : null;
-        return page(profile.lookup.title, `${nav}<h1>${profile.lookup.title}</h1><form action="${profile.lookup.path}"><label>Reference <input name="ref" placeholder="${profile.ref}184220" value="${esc(ref)}"></label> <button>Find</button></form>${found ? `<p>${esc(found.reference)}: ${esc(found.status)}, ${esc(profile.line(found))}</p>` : ref ? `<p>No ${profile.item} ${esc(ref)}.</p>` : ''}`);
+        // The result is one sentence, as it always was: the reader (and a test) looks for
+        // "REF: status, detail" in the page text.
+        const result = found
+          ? `<p class="note"><strong>${esc(found.reference)}: ${esc(found.status)}, ${esc(profile.line(found))}</strong></p>`
+          : ref ? `<p class="error">${esc(`No ${profile.item} ${ref}.`)}</p>` : '';
+        return page(profile.lookup.title, shell(`<section><div class="wrap">${crumbs([profile.lookup.title])}<h1>${esc(profile.lookup.title)}</h1><p class="lead">${esc(`Enter the reference from your confirmation e-mail. Example: ${profile.ref}184220.`)}</p><form action="${profile.lookup.path}"><label>Reference <input name="ref" placeholder="${profile.ref}184220" value="${esc(ref)}"></label> <button>Find</button></form>${result}</div></section>`));
       }
       case '/news': {
         const last = V ? Math.ceil((POSTS + newPosts(ctx)) / 8) : 50, p = pageNo(q, last);
-        return page('News', `${nav}<h1>News</h1>${list(Array.from({ length: 8 }, (_, i) => { const n = (p - 1) * 8 + i - (V ? newPosts(ctx) : 0); return V && n >= POSTS ? null : link(`/news/${V ? POSTS - n : n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`); }).filter(Boolean))}${p < last ? link(`/news?page=${p + 1}`, 'Older') : ''}`);
+        // The date leads the link text, as it always has: a reader sorts the list by it.
+        const items = Array.from({ length: 8 }, (_, i) => { const n = (p - 1) * 8 + i - (V ? newPosts(ctx) : 0); return V && n >= POSTS ? null : `<li>${link(`/news/${V ? POSTS - n : n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`)}</li>`; }).filter(Boolean).join('');
+        return page('News', shell(`<section><div class="wrap">${crumbs(['News'])}<h1>${esc('News')}</h1><ul class="news">${items}</ul><p>${p < last ? link(`/news?page=${p + 1}`, 'Older') : ''}${p > 1 ? ` ${link(`/news?page=${p - 1}`, 'Newer')}` : ''}</p></div></section>`));
       }
       case '/assets/app.js': {
         const api = known(ctx, 'api', false), metrics = known(ctx, 'metrics', false);
@@ -182,10 +290,11 @@ Revision ${rev}
     const news = /^\/news\/(\d{1,4})$/.exec(path);
     if (news && (V ? Number(news[1]) > 0 && Number(news[1]) <= POSTS + newPosts(ctx) : Number(news[1]) < 400)) {
       const n = V ? POSTS - Number(news[1]) : Number(news[1]);
-      if (V) { const at = Date.parse(postAt(n)), town = world.city('news', n), other = [1, 2, 3].map((i) => world.city('news', n, i)).find((c) => c !== town) ?? 'Hamburg', date = new Date(at + (2 + int(20, 'news', 'effect', n)) * 86400e3).toISOString().slice(0, 10); return page(newsTitle(n), `${nav}<h1>${esc(newsTitle(n))}</h1><p>${esc(author(n).name)}, ${esc(author(n).team)}, ${postAt(n).slice(0, 10)}</p><p>${esc(V.article(newsTitle(n), { town, other, date, who: world.one('news', 'who', n).name }, n))}</p>${link('/news', 'All news')}`); }
-      return page(newsTitle(n), `${nav}<h1>${esc(newsTitle(n))}</h1><p>${esc(author(n).name)}, ${esc(author(n).team)}: the change takes effect in ${esc(world.city('news', n))} on ${world.daysAgo(n * 6 + 1, 'news', n).slice(0, 10)}. ${profile.newsEnd}</p>${link('/news', 'All news')}`);
+      if (V) { const at = Date.parse(postAt(n)), town = world.city('news', n), other = [1, 2, 3].map((i) => world.city('news', n, i)).find((c) => c !== town) ?? 'Hamburg', date = new Date(at + (2 + int(20, 'news', 'effect', n)) * 86400e3).toISOString().slice(0, 10); return page(newsTitle(n), shell(`<section><div class="wrap">${crumbs(['/news', 'News'], [newsTitle(n)])}<article><h1>${esc(newsTitle(n))}</h1><p class="byline">${esc(author(n).name)}, ${esc(author(n).team)}, ${postAt(n).slice(0, 10)}</p><p>${esc(V.article(newsTitle(n), { town, other, date, who: world.one('news', 'who', n).name }, n))}</p></article><p>${link('/news', 'All news')}</p></div></section>`)); }
+      // The two paragraphs are read by a test that pulls the text after the byline.
+      return page(newsTitle(n), shell(`<section><div class="wrap">${crumbs(['/news', 'News'], [newsTitle(n)])}<article><h1>${esc(newsTitle(n))}</h1><p class="byline">${esc(author(n).name)}, ${esc(author(n).team)}</p><p>${esc(`the change takes effect in ${world.city('news', n)} on ${world.daysAgo(n * 6 + 1, 'news', n).slice(0, 10)}. ${profile.newsEnd}`)}</p></article><p>${link('/news', 'All news')}</p></div></section>`));
     }
-    return page('Not found', `${nav}<h1>Page not found</h1><p>Reference ${esc(ctx.requestId)}.</p>`, 404);
+    return page('Not found', shell(`<section><div class="wrap">${crumbs(['Page not found'])}<h1>${esc('Page not found')}</h1><p>${esc('The page you asked for does not exist.')}</p><p>Reference ${esc(ctx.requestId)}.</p><p>${link('/', 'Back to the start page')}</p></div></section>`), 404);
   }
   // The posts of the website, at no fixed distance.
   const POSTS = V ? 130 + int(70, 'news total') : 400, postAt = (n) => (V ? world.worked(world.nth(n, 11, 'news')) : world.daysAgo(n * 6 + 2, 'news', n)), newPosts = (ctx) => world.grown(ctx, 11, postAt);
@@ -652,7 +761,9 @@ Revision ${rev}
   }
   // Every page links the stylesheet, and any system can show one (a test page left over,
   // a folder listing that names site.css), so every system that answers at all has it.
-  const CSS = { status: 200, type: 'text/css', body: 'body{font:16px/1.5 sans-serif;max-width:56rem;margin:2rem auto;color:#223}nav a{margin-right:1rem}\n' };
+  // The plain sheet every host but the website was written against.
+  const PLAIN_CSS = 'body{font:16px/1.5 sans-serif;max-width:56rem;margin:2rem auto;color:#223}nav a{margin-right:1rem}\n';
+  const CSS = { status: 200, type: 'text/css', body: PLAIN_CSS };
   // Small weaknesses fill in only where a host has nothing of its own to say.
   const puzzles = makePuzzles(world, { json, page, link, known, sealed, num, esc, denied });
   const flaw = makeFlaws(world, { json, page, link, list, num, known, sealed, esc, nav, sources: () => ['app', code.about('git', 'web/portal').noun].map((f) => `../src/${f}.ts`) });
@@ -660,7 +771,16 @@ Revision ${rev}
     // Switches, access points and printers have nothing to give, whatever is asked.
     if (V && Object.hasOwn(GEAR, ctx.host.role)) return { status: 403, ...V.gear(ctx.host.label, GEAR[ctx.host.role]) };
     if (Object.hasOwn(GEAR, ctx.host.role)) return json({ device: ctx.host.label, type: GEAR[ctx.host.role], error: 'forbidden', message: 'Management access only from the management network', request_id: ctx.requestId }, 403);
-    if (ctx.path === '/assets/site.css') return V ? { ...CSS, body: V.css(ctx.host.label) } : CSS;
+    // The public website is the only host with a browser front end, so it gets the full
+    // sheet; the others keep the plain one their bare pages were written against. With the
+    // variety layer on, the host's own type and link colour come on top either way.
+    if (ctx.path === '/assets/site.css') {
+      const sheet = ctx.host.role === 'portal' ? STYLESHEET : PLAIN_CSS;
+      if (!V) return { ...CSS, body: sheet };
+      const tweak = V.css(ctx.host.label).split('\n').find((l) => l.startsWith('body{')) ?? '';
+      // The website lays itself out, so the sheet's own width and margins are dropped there.
+      return { ...CSS, body: `${sheet}${ctx.host.role === 'portal' ? tweak.replace(/max-width:[^;]+;/, '').replace(/margin:[^;]+;/, '') : tweak}\n` };
+    }
     const own = puzzles.answer(ctx) || services[ctx.host.role](ctx) || (V ? null : guessed(ctx));
     const out = own && own.status !== 404 ? own : flaw(ctx) || own || (V && guessed(ctx)) || notFound(ctx);
     const told = adapt ? adapt.post(ctx, out, known, handoverOf) : out;
