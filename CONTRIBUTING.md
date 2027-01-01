@@ -8,7 +8,7 @@ Pull requests are welcome, and so are small ones. If you are looking for somethi
 
 They keep Traphouse safe and light:
 
-- **No dependencies.** Node 20 and nothing else.
+- **No dependencies.** Node 22 or newer and nothing else.
 - **No outgoing connections.** The maze only answers. It never calls anybody, and never fetches an address that a visitor left.
 - **No language model inside.** Everything is computed.
 - **Nothing real.** Every company, person, server and key is invented. Never copy a real system, not even with changed

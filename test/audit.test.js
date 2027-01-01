@@ -155,6 +155,12 @@ test('a guest token ends when it says, and others do not', () => {
   assert.equal(w.checkCred('api', t, t0 + 60e3), sid); assert.equal(w.checkCred('api', t, t0 + 0.95 * DAY), sid); assert.equal(w.checkCred('api', t, t0 + 1.1 * DAY), null);
   assert.notEqual(t, w.tokens.guest('api', sid, t0 + DAY / 2));
   for (let i = 0; i < 300; i++) assert.equal(w.checkCred('api', w.cred('api', sid, i), t0 + 90 * DAY), sid);
+  // Long past: the count of quarters comes round after 0x8000 of them, and must not wake it up.
+  const ROUND = 0x8000 * 900000;
+  for (const d of [ROUND, ROUND + 60e3, ROUND + 0.5 * DAY, 2 * ROUND + 60e3, 700 * DAY]) assert.equal(w.checkCred('api', t, t0 + d), null, `${d / DAY} days`);
+  // Made in the last quarter before the count comes round, it still holds across it.
+  const late = (Math.ceil(t0 / ROUND) * ROUND) - 900000, g = w.tokens.guest('api', sid, late);
+  assert.equal(w.checkCred('api', g, late + 0.5 * DAY), sid); assert.equal(w.checkCred('api', g, late + 1.1 * DAY), null);
 });
 
 test('GraphQL is asked by POST, and tells its type without its schema', async () => {

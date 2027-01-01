@@ -1,5 +1,5 @@
-// The export profile: a forwarding company in the United States that ships to the
-// Gulf and to Turkey. Its trade is its own and its geography is its own.
+// The export profile: a forwarding company in the United States that ships to Turkey
+// and the Middle East. Its trade is its own and its geography is its own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.js';
@@ -8,6 +8,8 @@ import { makeSeed } from '../src/seed.js';
 import { makeWorld } from '../src/world.js';
 import { makeServices } from '../src/services.js';
 import { GEO, EUROPE } from '../src/geo.js';
+import { PROFILES } from '../src/profiles.js';
+import { bulletin } from '../src/bulletin.js';
 import { hunt, request } from '../scripts/client.js';
 
 const SECRET = 'test-secret-test-secret-test-secret';
@@ -66,6 +68,37 @@ test('the European default is unchanged, and the export profile alone moves it',
   for (const town of gulf.geo.towns) {
     const land = Object.entries(gulf.geo.homeByLand).find(([, towns]) => towns.split(' ').includes(town))?.[0];
     assert.ok(land, `${town} has a country`);
+  }
+});
+
+test('the export profile claims the places it ships to, and no others', () => {
+  const { profile, geo } = makeWorld(makeSeed(SECRET), loadConfig({ TRAP_PROFILE: 'export' }));
+  // A town may be two words, as Los Angeles is.
+  const land = (town) => Object.entries(geo.homeByLand).find(([, towns]) => ` ${towns} `.includes(` ${town} `))?.[0];
+  const GULF = ['AE', 'SA', 'QA', 'KW', 'OM', 'BH'], NAMES = { TR: 'Turkey', JO: 'Jordan', LB: 'Lebanon', IQ: 'Iraq', EG: 'Egypt' };
+  const to = new Set(geo.destination.map(land));
+  assert.ok(geo.origin.every((t) => land(t) === 'US'));
+  for (const c of to) assert.ok(GULF.includes(c) ? /\bthe Gulf\b/.test(profile.intro) : profile.intro.includes(NAMES[c]), `${c} is not named`);
+  for (const [c, name] of Object.entries(NAMES)) if (profile.intro.includes(name)) assert.ok(to.has(c), `${name} is named but not shipped to`);
+  assert.doesNotMatch(`${profile.headline} ${profile.intro}`, /\d+ countries/);
+});
+
+test('every headline of every trade has a text of its own under it', () => {
+  const texts = (title) => { let list; bulletin((x) => { list = x; return ''; }, title, {}); return list; }, fallback = texts('New contact for Town');
+  for (const [name, { news }] of Object.entries(PROFILES)) for (const h of news) assert.notEqual(texts(`${h} Town`), fallback, `${name}: ${h}`);
+});
+
+test('the news of the ordinary website goes on with time, and an old post keeps its number', () => {
+  const world = makeWorld(makeSeed(SECRET), loadConfig({ TRAP_PROFILE: 'export' })), handle = makeServices(world), DAY = 86400e3;
+  const ask = (now, path) => { const u = new URL(path, 'http://x'); return handle({ host: world.resolve(world.hostName('www')), path: u.pathname, q: u.searchParams, method: 'GET', sid: '0a0b0c0d', requestId: 'R', now, reveals: [], body: '' }); };
+  for (const later of [0, 3, 90, 400]) {
+    const now = world.epoch + later * DAY, list = [...ask(now, '/news').body.matchAll(/href="(\/news\/\d+)">([\d-]{10})/g)];
+    assert.equal(list.length, 8);
+    const newest = Date.parse(list[0][2]);
+    assert.ok(newest <= now && now - newest < 8 * DAY, `${later} days: newest post of ${list[0][2]}`);
+    for (const [, href, day] of list) { const r = ask(now, href); assert.equal(r.status, 200, href); assert.ok(r.body.includes(`/news">News</a>`)); assert.ok(Date.parse(day) <= now); }
+    assert.equal(ask(now, '/news/400').body, ask(world.epoch, '/news/400').body, 'a post stays what it was');
+    assert.equal(ask(now, `/news/${Number(list[0][1].split('/')[2]) + 1}`).status, 404, 'no post from the future');
   }
 });
 

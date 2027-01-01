@@ -76,17 +76,20 @@ export function makeTokens(seed, unitOf, kind) {
   // are fixed: it does without them.
   const flip = (sid, n, mac) => ((parseInt(sid, 16) ^ parseInt(hex(8, 'token-mask', n, mac), 16)) >>> 0).toString(16).padStart(8, '0');
   const key = (h) => h.slice(13, 16) + h[17] + h.slice(24);
-  function sign(label, sid, n) {
-    const m = hex(14, 'token', label, sid, n), draft = `${'0'.repeat(12)}${m.slice(0, 6)}${'0'.repeat(6)}${m.slice(6)}`, k = key(draft);
+  function sign(label, sid, n, ...more) {
+    const m = hex(14, 'token', label, sid, n, ...more), draft = `${'0'.repeat(12)}${m.slice(0, 6)}${'0'.repeat(6)}${m.slice(6)}`, k = key(draft);
     return `${n}${flip(sid, n, k)}${m.slice(0, 6)}${hex(6, 'token-ours', n, sid, k)}${m.slice(6)}`;
   }
   // The numbers of guest tokens hold the time they were made, in steps of a quarter of an hour.
-  const STEP = 900000, SLOTS = 0x8000, slot = (now) => Math.floor(now / STEP) % SLOTS;
+  // Fifteen bits of quarters come round after some 341 days, so the signature of a guest
+  // token also holds which round it was made in: one from an older round never reads
+  // as fresh again.
+  const STEP = 900000, SLOTS = 0x8000, slot = (now) => Math.floor(now / STEP) % SLOTS, round = (now) => Math.floor(now / STEP / SLOTS);
   const shuffle = permutation(seed, 8);
   const number = (x) => shuffle.on(x, 'number').toString(16).padStart(4, '0');
-  const put = (label, sid, n) => { const { front, look } = style(label); return front + look.write(sign(label, sid, n)); };
+  const put = (label, sid, n, ...more) => { const { front, look } = style(label); return front + look.write(sign(label, sid, n, ...more)); };
   const write = (label, sid, key) => put(label, sid, number(int(SLOTS, 'account', label, sid, ...key)));
-  const guest = (label, sid, now) => put(label, sid, number(SLOTS + slot(now)));
+  const guest = (label, sid, now) => put(label, sid, number(SLOTS + slot(now)), round(now));
   // The session of any token of ours, whichever host it is for, or null.
   function whose(token) {
     if (typeof token !== 'string' || token.length > 60) return null;
@@ -102,9 +105,17 @@ export function makeTokens(seed, unitOf, kind) {
   // The session, when it is a token for this host. A guest token holds for a day.
   function read(label, token, now) {
     const w = whose(token);
-    if (!w || !same(String(token), put(label, w.sid, w.n))) return null;
+    if (!w) return null;
     const x = shuffle.back(parseInt(w.n, 16), 'number');
-    return now && x >= SLOTS && (slot(now) - (x - SLOTS) + SLOTS) % SLOTS >= 86400e3 / STEP ? null : w.sid;
+    if (x < SLOTS) return same(String(token), put(label, w.sid, w.n)) ? w.sid : null;
+    // A guest token of this round, or of the one before when the count came round since.
+    const t = now || Date.now(), quarter = Math.floor(t / STEP);
+    for (const r of [round(t), round(t) - 1]) {
+      if (!same(String(token), put(label, w.sid, w.n, r))) continue;
+      const age = quarter - (r * SLOTS + x - SLOTS);
+      return !now || (age >= 0 && age < 86400e3 / STEP) ? w.sid : null;
+    }
+    return null;
   }
   const ours = (token) => !!whose(token);
   // A cookie has the same parts, but a new number every time. Switches set none.

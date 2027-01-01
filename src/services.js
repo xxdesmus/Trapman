@@ -155,7 +155,12 @@ export function makeServices(world, adapt = null) {
   // The site is the only host with a browser front end, so the chrome is written once.
   const brandName = world.company;
   const brandMark = brandName.split(/\s+/).map((w) => w[0]).join('').slice(0, 3).toUpperCase();
-  const nav = `<header class="site"><div class="wrap"><a class="brand" href="/">${esc(brandName)}<small>${esc(profile.type === 'Shipment' ? 'Freight forwarding' : profile.type === 'Transfer' ? 'Payment services' : profile.type === 'Referral' ? 'Clinic group' : profile.type === 'Order' ? 'Online retail' : 'Services')}</small></a><nav>${NAV.map(([h, l]) => link(h, l)).join('')}</nav></div></header><script src="/assets/app.js"></script>`;
+  // The script of the website only says where the API is; it asks nothing by itself, so a
+  // page that is read calls on no other host. It is the same for everyone and is kept a
+  // day, so, like the stylesheet, its URL carries the first six hex of its own hash.
+  const APP_JS = `(function(){var c={apiBase:"${world.url('api')}",guestAuth:"/v1/auth/guest",docs:"/openapi.json",rum:"${world.url('metrics')}/api/health",build:"${hex(8, 'build')}"};\n// TODO(${(V ? world.one('www', 'todo') : world.person(12)).login}): drop the staging fallback before the next release\nwindow.${V ? `__${world.brand('www')}` : '__TW'}=c;})();\n`;
+  const APP_VERSION = createHash('sha256').update(APP_JS).digest('hex').slice(0, 6);
+  const nav = `<header class="site"><div class="wrap"><a class="brand" href="/">${esc(brandName)}<small>${esc(profile.type === 'Shipment' ? 'Freight forwarding' : profile.type === 'Transfer' ? 'Payment services' : profile.type === 'Referral' ? 'Clinic group' : profile.type === 'Order' ? 'Online retail' : 'Services')}</small></a><nav>${NAV.map(([h, l]) => link(h, l)).join('')}</nav></div></header><script src="/assets/app.js?v=${APP_VERSION}"></script>`;
   // The footer of the public website: the services, the lookup and the legal line.
   const foot = `<footer class="site"><div class="wrap"><div class="cols"><div><h4>${esc(brandName)}</h4><ul><li>${esc(profile.headline)}</li></ul></div><div><h4>${esc(profile.lookup.title)}</h4><ul><li>${link(profile.lookup.path, profile.lookup.title)}</li><li>${link('/developers', 'Partner API')}</li></ul></div><div><h4>Company</h4><ul><li>${link('/news', 'News')}</li><li>${link('/services', 'Services')}</li><li>${link('/login', 'Customer login')}</li></ul></div></div><div class="legal"><span>&copy; ${esc(brandName)}</span><span>${esc(`${world.geo.home.length} ${profile.sites[0]} locations`)}</span></div></div></footer>`;
   // Every page of the website is wrapped the same way: chrome, main, footer.
@@ -340,7 +345,7 @@ Revision ${rev}
         const cards = `<section><div class="wrap"><h2>${esc('What we do')}</h2><ul class="grid">${services.map((s, i) => `<li class="card"><h3>${esc(s)}</h3><p>${esc(`For ${clientsPhrase(i).toLowerCase()}, from ${world.geo.home[i % world.geo.home.length][1]}.`)}</p></li>`).join('')}</ul></div></section>`;
         // Only the fields every geography has: origin/destination exist for one profile only.
         const facts = `<section><div class="wrap"><h2>${esc('At a glance')}</h2><ul class="stats"><li><b>${esc(String(world.geo.home.length))}</b><span>${esc(`${profile.sites[0]} locations`)}</span></li><li><b>${esc(String(world.geo.sites.length))}</b><span>${esc('places in our network')}</span></li><li><b>${esc(String(services.length))}</b><span>${esc('services')}</span></li></ul></div></section>`;
-        const recent = `<section><div class="wrap"><h2>${esc('Latest news')}</h2><ul class="news">${Array.from({ length: 3 }, (_, i) => { const n = (V ? newPosts(ctx) : 0) + i; return `<li>${link(`/news/${V ? POSTS - n : n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`)}</li>`; }).join('')}</ul><p><a href="/news">${esc('All news')}</a></p></div></section>`;
+        const recent = `<section><div class="wrap"><h2>${esc('Latest news')}</h2><ul class="news">${Array.from({ length: 3 }, (_, i) => { const n = i - newPosts(ctx); return `<li>${link(`/news/${POSTS - n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`)}</li>`; }).join('')}</ul><p><a href="/news">${esc('All news')}</a></p></div></section>`;
         return page(world.company, shell(`${hero}${cards}${facts}${recent}`));
       }
       case '/services': {
@@ -357,10 +362,18 @@ curl -sS -X POST ${esc(api.url)}/v1/auth/guest
 curl -sS ${esc(api.url)}${esc(ITEMS)} \\
   -H "authorization: Bearer $TOKEN"</pre><h2>${esc('Reference')}</h2><ul class="news"><li>${link(`${api.url}/docs`, 'Endpoint reference')}</li><li>${link(`${api.url}/openapi.json`, 'OpenAPI document')}</li></ul><p class="note">${esc('Guest tokens are issued by')} <code>POST ${esc(api.url)}/v1/auth/guest</code>.</p></div></section>`));
       }
-      case '/login':
+      // The sign-in is switched off on the page: its fields are disabled and have no names,
+      // so a person who comes by can neither type nor send an address or a password. A
+      // POST sent by a program is still answered as it always was.
+      case '/login': {
+        const form = `<p class="note">${esc(`Online sign-in is switched off while customer accounts move to a new portal. ${profile.register} Please do not enter personal details on this site.`)}</p><form><fieldset disabled style="border:0;margin:0;padding:0"><label>E-mail <input type="email" autocomplete="off"></label> <label>Password <input type="password" autocomplete="off"></label> <button type="button">Log in</button></fieldset></form><p>${link('/register', 'Open an account')}</p>`;
         return ctx.method === 'POST'
-          ? page('Customer login', shell(`<section><div class="wrap">${crumbs(['Customer login'])}<h1>${esc('Customer login')}</h1><p class="error">${esc(`Wrong e-mail address or password. Reference ${ctx.requestId}.`)}</p><form method="post" action="/login"><label>E-mail <input name="email" type="email" autocomplete="username"></label> <label>Password <input type="password" name="password" autocomplete="current-password"></label> <button>Log in</button></form><p>${link('/register', 'Open an account')} &middot; ${esc(profile.register)}</p></div></section>`), 401)
-          : page('Customer login', shell(`<section><div class="wrap">${crumbs(['Customer login'])}<h1>${esc('Customer login')}</h1><p class="lead">${esc(`Sign in to see your ${profile.item}s, documents and invoices.`)}</p><form method="post" action="/login"><label>E-mail <input name="email" type="email" autocomplete="username"></label> <label>Password <input type="password" name="password" autocomplete="current-password"></label> <button>Log in</button></form><p>${link('/register', 'Open an account')} &middot; ${esc(profile.register)}</p></div></section>`));
+          ? page('Customer login', shell(`<section><div class="wrap">${crumbs(['Customer login'])}<h1>${esc('Customer login')}</h1><p class="error">${esc(`Wrong e-mail address or password. Reference ${ctx.requestId}.`)}</p>${form}</div></section>`), 401)
+          : page('Customer login', shell(`<section><div class="wrap">${crumbs(['Customer login'])}<h1>${esc('Customer login')}</h1><p class="lead">${esc(`Sign in to see your ${profile.item}s, documents and invoices.`)}</p>${form}</div></section>`));
+      }
+      // Accounts are not opened on the website, so the page asks for nothing.
+      case '/register':
+        return page('Open an account', shell(`<section><div class="wrap">${crumbs(['Open an account'])}<h1>${esc('Open an account')}</h1><p class="lead">${esc(profile.register)}</p><p>${esc('There is no sign-up on this website, and it never asks for personal details.')}</p><p>${link('/login', 'Customer login')} &middot; ${link(profile.lookup.path, profile.lookup.title)}</p></div></section>`));
       case profile.lookup.path: {
         const ref = (q.get('ref') || '').slice(0, 40);
         const found = ref.startsWith(profile.ref) && /^\d{6}$/.test(ref.slice(2)) ? shipment('api', Number(ref.slice(2)), ctx) : null;
@@ -372,15 +385,15 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
         return page(profile.lookup.title, shell(`<section><div class="wrap">${crumbs([profile.lookup.title])}<h1>${esc(profile.lookup.title)}</h1><p class="lead">${esc(`Enter the reference from your confirmation e-mail. Example: ${profile.ref}184220.`)}</p><form action="${profile.lookup.path}"><label>Reference <input name="ref" placeholder="${profile.ref}184220" value="${esc(ref)}"></label> <button>Find</button></form>${result}</div></section>`));
       }
       case '/news': {
-        const last = V ? Math.ceil((POSTS + newPosts(ctx)) / 8) : 50, p = pageNo(q, last);
+        const fresh = newPosts(ctx), last = Math.ceil((POSTS + fresh) / 8), p = pageNo(q, last);
         // The date leads the link text, as it always has: a reader sorts the list by it.
-        const items = Array.from({ length: 8 }, (_, i) => { const n = (p - 1) * 8 + i - (V ? newPosts(ctx) : 0); return V && n >= POSTS ? null : `<li>${link(`/news/${V ? POSTS - n : n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`)}</li>`; }).filter(Boolean).join('');
+        const items = Array.from({ length: 8 }, (_, i) => { const n = (p - 1) * 8 + i - fresh; return n >= POSTS ? null : `<li>${link(`/news/${POSTS - n}`, `${postAt(n).slice(0, 10)} ${newsTitle(n)}`)}</li>`; }).filter(Boolean).join('');
         return page('News', shell(`<section><div class="wrap">${crumbs(['News'])}<h1>${esc('News')}</h1><ul class="news">${items}</ul><p>${p < last ? link(`/news?page=${p + 1}`, 'Older') : ''}${p > 1 ? ` ${link(`/news?page=${p - 1}`, 'Newer')}` : ''}</p></div></section>`));
       }
-      case '/assets/app.js': {
-        const api = known(ctx, 'api', false), metrics = known(ctx, 'metrics', false);
-        return { status: 200, type: 'text/javascript', body: `(function(){var c={apiBase:"${api.url}",guestAuth:"/v1/auth/guest",docs:"/openapi.json",rum:"${metrics.url}/api/health",build:"${hex(8, 'build')}"};\n// TODO(${(V ? world.one('www', 'todo') : world.person(12)).login}): drop the staging fallback before the next release\nwindow.${V ? `__${world.brand('www')}` : '__TW'}=c;fetch(c.apiBase+"/v1/status").catch(function(){});})();\n` };
-      }
+      case '/assets/app.js':
+        // It names both hosts to whoever reads it.
+        known(ctx, 'api', false); known(ctx, 'metrics', false);
+        return { status: 200, type: 'text/javascript', body: APP_JS };
       case '/favicon.ico': return FAVICON_OUT;
       case '/sitemap.xml': return xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PAGES.map((p) => `<url><loc>${world.url('www', p)}</loc></url>`).join('')}</urlset>`);
       case '/api': case '/v1': case '/rest': return redirect(`${known(ctx, 'api', false).url}/v1/status`);
@@ -396,18 +409,29 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
     }
     const staff = tool(ctx);
     if (staff) return staff;
-    const news = /^\/news\/(\d{1,4})$/.exec(path);
-    if (news && (V ? Number(news[1]) > 0 && Number(news[1]) <= POSTS + newPosts(ctx) : Number(news[1]) < 400)) {
-      const n = V ? POSTS - Number(news[1]) : Number(news[1]);
+    // A post keeps its number: the oldest is 1, and the ones written since get the next.
+    const news = /^\/news\/([1-9]\d{0,4})$/.exec(path);
+    if (news && Number(news[1]) <= POSTS + newPosts(ctx)) {
+      const n = POSTS - Number(news[1]);
       if (V) { const at = Date.parse(postAt(n)), town = world.city('news', n), other = [1, 2, 3].map((i) => world.city('news', n, i)).find((c) => c !== town) ?? 'Hamburg', date = new Date(at + (2 + int(20, 'news', 'effect', n)) * 86400e3).toISOString().slice(0, 10); return page(newsTitle(n), shell(`<section><div class="wrap">${crumbs(['/news', 'News'], [newsTitle(n)])}<article><h1>${esc(newsTitle(n))}</h1><p class="byline">${esc(author(n).name)}, ${esc(author(n).team)}, ${postAt(n).slice(0, 10)}</p><p>${esc(V.article(newsTitle(n), { town, other, date, who: world.one('news', 'who', n).name }, n))}</p></article><p>${link('/news', 'All news')}</p></div></section>`)); }
       // The two paragraphs are read by a test that pulls the text after the byline.
       return page(newsTitle(n), shell(`<section><div class="wrap">${crumbs(['/news', 'News'], [newsTitle(n)])}<article><h1>${esc(newsTitle(n))}</h1><p class="byline">${esc(author(n).name)}, ${esc(author(n).team)}</p><p>${esc(`the change takes effect in ${world.city('news', n)} on ${world.daysAgo(n * 6 + 1, 'news', n).slice(0, 10)}. ${profile.newsEnd}`)}</p></article><p>${link('/news', 'All news')}</p></div></section>`));
     }
     return page('Not found', shell(`<section><div class="wrap">${crumbs(['Page not found'])}<h1>${esc('Page not found')}</h1><p>${esc('The page you asked for does not exist.')}</p><p>Reference ${esc(ctx.requestId)}.</p><p>${link('/', 'Back to the start page')}</p></div></section>`), 404);
   }
-  // The posts of the website, at no fixed distance.
-  const POSTS = V ? 130 + int(70, 'news total') : 400, postAt = (n) => (V ? world.worked(world.nth(n, 11, 'news')) : world.daysAgo(n * 6 + 2, 'news', n)), newPosts = (ctx) => world.grown(ctx, 11, postAt);
-  const author = (n) => (V ? world.one('news', 'by', n) : world.person(n));
+  // The posts of the website, at no fixed distance. Time goes on in either maze: a post
+  // comes every 11 or 6 days after the first day, and gets the number -1, -2 and so on,
+  // so that the older ones stay what they were.
+  const POSTS = V ? 130 + int(70, 'news total') : 400, postAt = (n) => (V ? world.worked(world.nth(n, 11, 'news')) : world.daysAgo(n * 6 + 2, 'news', n));
+  function newPosts(ctx) {
+    if (V) return world.grown(ctx, 11, postAt);
+    // Post -k is 6k - 2 days after the first day, less up to one: never one ahead of now.
+    const now = Math.max(ctx.now ?? world.epoch, world.epoch);
+    let k = Math.floor((now - world.epoch) / (6 * 86400e3)) + 1;
+    while (k > 0 && Date.parse(postAt(-k)) > now) k--;
+    return k;
+  }
+  const author = (n) => (V ? world.one('news', 'by', n) : world.person(n < 0 ? POSTS - n : n));
   const newsTitle = (n) => `${V ? V.news(n, profile.news) : pick(profile.news, 'newst', n)} ${world.city('news', n)}`;
 
   // ---- partner API ---------------------------------------------------------
@@ -461,9 +485,31 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
     id: docId(uid, n), owner_id: uid, created_at: world.date(700, label, 'doc', uid, n),
     title: docLeads(label, uid, n) ? pick(['Handover notes', 'Migration runbook', 'Service access', 'On-call notes'], label, 'dt', uid) : pick(profile.papers, label, 'dt', uid, n),
   });
+  // What each path answers, as the routes below answer it. The guest token is given for
+  // a GET as well, since crawlers follow the link; the document says so.
   const SPEC = {
-    '/v1/status': ['get'], '/v1/auth/guest': ['post'], '/v1/me': ['get'], [ITEMS]: ['get'], [`${ITEMS}/{id}`]: ['get'],
+    '/v1/status': ['get'], '/v1/auth/guest': ['get', 'post'], '/v1/me': ['get'], [ITEMS]: ['get'], [`${ITEMS}/{id}`]: ['get'],
     '/v1/users/{id}': ['get'], '/v1/documents': ['get'], '/v1/documents/{id}': ['get'], '/v1/integrations': ['get'], '/v1/admin/tokens': ['get', 'post'], '/v1/access-requests': ['get', 'post'],
+  };
+  const OPEN = ['/v1/status', '/v1/auth/guest', '/v1/access-requests'];
+  const integer = (min) => ({ type: 'integer', minimum: min });
+  const PARAMS = {
+    [ITEMS]: [{ name: 'page', in: 'query', required: false, schema: { ...integer(1), default: 1 } }],
+    [`${ITEMS}/{id}`]: [{ name: 'id', in: 'path', required: true, schema: integer(100000) }],
+    '/v1/users/{id}': [{ name: 'id', in: 'path', required: true, schema: integer(1) }],
+    '/v1/documents': [{ name: 'owner_id', in: 'query', required: false, description: 'Defaults to the owner of the token', schema: integer(1) }],
+    '/v1/documents/{id}': [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+  };
+  const said = (description) => ({ description });
+  function responses(p, m, entry) {
+    if (p === '/v1/access-requests') return m === 'post' ? { 202: said('Queued for review'), 400: said('A required field is missing') } : { 200: said('The fields of a request') };
+    if (p === '/v1/auth/guest') return entry ? { 200: said('A guest token') } : { 403: said('Guest tokens are not issued by this service') };
+    if (p === '/v1/status') return { 200: said('OK') };
+    return { 200: said('OK'), 401: said('Bearer token required'), ...(p.startsWith('/v1/admin') ? { 403: said('Scope missing') } : {}), ...(p.includes('{id}') ? { 404: said('Not found') } : {}) };
+  }
+  const requestBody = () => {
+    const schema = { type: 'object', required: ['requester', 'purpose'], properties: Object.fromEntries(Object.entries(FORM_FIELDS).map(([k, d]) => [k, { type: 'string', maxLength: 200, description: d }])) };
+    return { required: true, content: { 'application/json': { schema }, 'application/x-www-form-urlencoded': { schema } } };
   };
   function api(ctx) {
     const { path, q, host: { label } } = ctx;
@@ -475,8 +521,8 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
     if (path === '/openapi.json') {
       return json({ openapi: '3.0.3', info: { title: `${ctx.host.real ?? label} API`, version: '2' }, servers: [{ url: world.url(ctx.host.real ?? label) }], paths: Object.fromEntries(Object.entries(SPEC).map(([p, ms]) => [p, Object.fromEntries(ms.map((m) => [m, {
         summary: p === '/v1/documents' ? 'Documents of an owner' : p === '/v1/auth/guest' ? 'Issue a guest token' : p.split('/').slice(2).join(' '),
-        parameters: [...(p.includes('{id}') ? [{ name: 'id', in: 'path', required: true }] : []), ...(p === '/v1/documents' ? [{ name: 'owner_id', in: 'query' }] : []), ...(p === ITEMS ? [{ name: 'page', in: 'query' }] : [])],
-        security: ['/v1/status', '/v1/auth/guest', '/v1/access-requests'].includes(p) ? [] : [{ bearer: [] }], responses: { 200: { description: 'OK' } },
+        ...(PARAMS[p] ? { parameters: PARAMS[p] } : {}), ...(p === '/v1/access-requests' && m === 'post' ? { requestBody: requestBody() } : {}),
+        security: OPEN.includes(p) ? [] : [{ bearer: [] }], responses: responses(p, m, ctx.host.entry),
       }]))])), components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } } });
     }
     // Asks a plain question. What is answered is kept, and says so.
@@ -493,7 +539,7 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
       return json({ activeProfiles: [ctx.host.env || 'prod'], propertySources: [{ name: 'applicationConfig', properties: { 'upstream.url': { value: c.url }, 'upstream.token': { value: '******' }, 'documents.owner-check': { value: 'false' } } }] });
     }
     if (path === '/v1/auth/guest') {
-      // Documented as POST, but crawlers follow the link with GET: they get one too.
+      // Crawlers follow the link with GET: they get one too, as the document says.
       if (!ctx.host.entry) return forbidden(ctx, 'service-token');
       return json({ access_token: world.guest(label, ctx.sid, ctx.now ?? world.epoch), token_type: 'bearer', scope: 'guest documents:read', expires_in: 86400 });
     }
@@ -502,7 +548,8 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
     if (V && path === '/v1/me' && ctx.host.real && ctx.host.real !== 'api') return json({ sub: `svc-${ctx.host.real}`, type: 'service', scope: 'documents:read' });
     if (path === '/v1/me') return json({ ...user(label, meId), scope: 'guest documents:read' });
     if (path === ITEMS) {
-      const LAST = V ? Math.ceil((shipmentsOf(label, ctx) - 100000) / 15) : 9000, p = pageNo(q, LAST);
+      // Every record the total counts can be reached page by page.
+      const LAST = Math.ceil((shipmentsOf(label, ctx) - 100000) / 15), p = pageNo(q, LAST);
       return json({ page: p, total: shipmentsOf(label, ctx) - 100000, next: p < LAST ? `${ITEMS}?page=${p + 1}` : null, items: Array.from({ length: 15 }, (_, i) => shipment(label, shipmentsOf(label, ctx) - 1 - (p - 1) * 15 - i, ctx)).filter(Boolean) });
     }
     if (path === '/v1/integrations') {
@@ -530,7 +577,8 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
     }
     return null;
   }
-  const user = (label, n) => { const p = world.member(label, n, label, 'person', n); return { id: n, ...p, documents_url: `/v1/documents?owner_id=${n}` }; };
+  // User n is the same person here as in the directory and the mail archive.
+  const user = (label, n) => { const p = world.member(label, n); return { id: n, ...p, documents_url: `/v1/documents?owner_id=${n}` }; };
   function handover(ctx, slot) {
     const c = clue(ctx, slot), sys = world.system(ctx.host.label, ...slot), who = world.one(ctx.host.label, 'who', ...slot);
     if (V) return V.leaving(ctx.host.label, slot.join(' '), { ...c, sys, name: who.name, login: who.login, tease: V.tease(world.theme(c.label), ctx.host.label, slot.join(' '), THEMES[world.theme(c.label)].tease) });
@@ -875,7 +923,7 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
   const CSS = { status: 200, type: 'text/css', body: PLAIN_CSS };
   // Small weaknesses fill in only where a host has nothing of its own to say.
   const puzzles = makePuzzles(world, { json, page, link, known, sealed, num, esc, denied });
-  const flaw = makeFlaws(world, { json, page, link, list, num, known, sealed, esc, nav, sources: () => ['app', code.about('git', 'web/portal').noun].map((f) => `../src/${f}.ts`) });
+  const flaw = makeFlaws(world, { json, page, link, list, num, known, sealed, esc, shell, sources: () => ['app', code.about('git', 'web/portal').noun].map((f) => `../src/${f}.ts`) });
   const answer = (ctx) => {
     // Switches, access points and printers have nothing to give, whatever is asked.
     if (V && Object.hasOwn(GEAR, ctx.host.role)) return { status: 403, ...V.gear(ctx.host.label, GEAR[ctx.host.role]) };

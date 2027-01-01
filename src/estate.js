@@ -26,7 +26,7 @@ export function makeEstate(world, { json, page, link, list, num, notFound, denie
     { key: 'ordinary', ...P.daily },
   ];
   const person = (...key) => world.one(...key), V = world.vary;
-  const staff = (label, n) => world.member(label, n, label, 'user', n), heads = (label) => world.heads(label, USERS), of = (part) => (label) => Math.max(10, Math.round(heads(label) * part));
+  const staff = (label, n) => world.member(label, n), heads = (label) => world.heads(label, USERS), of = (part) => (label) => Math.max(10, Math.round(heads(label) * part));
   const accounts = V ? of(0.12) : () => SERVICE_ACCOUNTS, profiles = (label) => (V ? access(label).length : PROFILES);
   const messages = (label, box) => world.size(MESSAGES, 260, label, 'box', box), payouts = (label) => world.size(PAYOUTS, 14000, label, 'payouts');
   const lead = (ctx, slot) => known(ctx, world.childWide(ctx.host.label, ...slot), true, slot);

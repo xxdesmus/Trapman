@@ -145,7 +145,9 @@ test('tokens are counted by steps, only for those who took a bait', () => {
   // A script sends many requests in one step; what they weigh does not matter.
   for (let i = 0; i < 50; i++) ev('1', 1000 + i * 100, git);
   assert.equal(of('1'), 0, 'no bait, no figure'); assert.ok(t.overview().learned.themes.every((x) => x.tokens === 0));
-  ev('1', 6000, git, { auth: true, issuer: '1'.repeat(8) }); assert.equal(of('1'), 15000);
+  // A token that opened the host but that no page of ours is known to have handed it is no bait taken.
+  ev('1', 5000, git, { auth: true, issuer: '1'.repeat(8) }); assert.equal(of('1'), 0);
+  ev('1', 6000, git, { auth: true, issuer: '1'.repeat(8), canary_action: 'used', canary_valid: true }); assert.equal(of('1'), 15000);
   // Back after a pause, and on to another host: two more, each reads more than the last.
   ev('1', 20000, git); assert.equal(of('1'), 15000 + 20400);
   ev('1', 20001, 'api'); assert.equal(of('1'), 15000 + 20400 + 25800);
@@ -179,18 +181,19 @@ test('linked addresses are one operator, whose hosts, baits and depth go on', as
   const ev = (sid, ts, host, more = {}) => t.record({ ts, sid: sid.repeat(8), ip: `10.0.2.${sid}`, ua: 'curl/8', method: 'GET', host, path: '/', status: 200, bytes: 400, auth: false, ...more });
   const A = '1'.repeat(8), B = '2'.repeat(8), C = '3'.repeat(8);
   ev('1', 1000, 'api', { reveals: ['git-stg-000001'], leaks: ['git-stg-000001'] });
-  ev('1', 2000, 'git-stg-000001', { auth: true, issuer: A, reveals: ['ci-stg-000002'], leaks: ['ci-stg-000002'] });
-  // The address changes: the new one goes on with the token of the first.
-  ev('2', 3000, 'git-stg-000001', { auth: true, issuer: A });
-  ev('2', 4000, 'ci-stg-000002', { auth: true, issuer: A, reveals: ['vault-stg-000003'], leaks: ['vault-stg-000003'] });
+  ev('1', 2000, 'git-stg-000001', { auth: true, issuer: A, canary_action: 'used', canary_valid: true, reveals: ['ci-stg-000002'], leaks: ['ci-stg-000002'] });
+  // The address changes: the new one goes on with the token of the first. To the trap that
+  // is a token that travelled, which opens hosts but proves no bait taken by this address.
+  ev('2', 3000, 'git-stg-000001', { auth: true, issuer: A, canary_action: 'shared' });
+  ev('2', 4000, 'ci-stg-000002', { auth: true, issuer: A, canary_action: 'shared', reveals: ['vault-stg-000003'], leaks: ['vault-stg-000003'] });
   // A third knows only the second. A fourth merely looks the same.
-  ev('3', 5000, 'vault-stg-000003', { auth: true, issuer: B, reveals: ['git-stg-000001'] });
+  ev('3', 5000, 'vault-stg-000003', { auth: true, issuer: B, canary_action: 'shared', reveals: ['git-stg-000001'] });
   ev('4', 6000, 'api');
   let o = t.overview();
   assert.equal(o.operators.length, 1);
   assert.deepEqual(o.operators[0].sids, [A, B, C]);
-  const { requests, taken, visited, depth, tokens } = o.operators[0];
-  assert.deepEqual({ requests, taken, visited, depth }, { requests: 5, taken: 3, visited: 4, depth: 3 });
+  const { requests, taken, opened, visited, depth, tokens } = o.operators[0];
+  assert.deepEqual({ requests, taken, opened, visited, depth }, { requests: 5, taken: 1, opened: 3, visited: 4, depth: 3 });
   assert.equal(tokens, o.sessions.filter((s) => s.sid !== '4'.repeat(8)).reduce((n, s) => n + s.tokens, 0));
   assert.deepEqual([o.totals.sessions, o.totals.operators, o.totals.hooked, o.totals.depth, o.totals.requests], [4, 2, 1, 3, 6]);
   // Each address shows the true level of the deepest host it went to, so the deepest row is as deep as the operator.
@@ -444,7 +447,7 @@ test('origins come from the file and keep local addresses apart', async () => {
 test('the diagnosis tells an agent, a script and a wordlist apart', async () => {
   const t = new Telemetry({ dir: null, maxLogBytes: 1, origins: await sampleOrigins() });
   const visit = (sid, ip, n, gap, make) => { for (let i = 0; i < n; i++) t.apply({ sid, ip, ts: 1e12 + i * gap(i), ua: 'curl/8', method: 'GET', host: 'api', path: '/', status: 200, bytes: 10, ...make(i) }); };
-  const chain = (i) => ({ host: `git-dev-00000${i % 6}`, auth: true, issuer: 'x', reveals: [`git-dev-00000${(i + 1) % 6}`], leaks: [`git-dev-00000${(i + 1) % 6}`] });
+  const chain = (i) => ({ host: `git-dev-00000${i % 6}`, auth: true, issuer: 'x', canary_action: 'used', canary_valid: true, reveals: [`git-dev-00000${(i + 1) % 6}`], leaks: [`git-dev-00000${(i + 1) % 6}`] });
   visit('aaaaaaaa', '198.51.100.7', 20, () => 9000, chain);
   visit('bbbbbbbb', '198.51.100.8', 20, () => 50, chain);
   visit('cccccccc', '203.0.113.200', 80, () => 20, () => ({ status: 404 }));
@@ -453,6 +456,9 @@ test('the diagnosis tells an agent, a script and a wordlist apart', async () => 
   assert.equal(v('bbbbbbbb'), 'Script that follows clues');
   assert.equal(v('cccccccc'), 'Wordlist scan');
   t.apply({ sid: 'dddddddd', ip: '203.0.113.201', ts: 1e12, ua: '', method: 'GET', host: 'git', path: '/explore', status: 200, bytes: 9, auth: true, issuer: 'cccccccc' });
+  // A token that travelled from another visitor opens the host, but this one took no bait.
+  assert.equal(v('dddddddd'), 'Too little to tell');
+  t.apply({ sid: 'dddddddd', ip: '203.0.113.201', ts: 1e12 + 1, ua: '', method: 'GET', host: 'ci', path: '/', status: 200, bytes: 9, auth: true, issuer: 'dddddddd', canary_action: 'used', canary_valid: true });
   assert.equal(v('dddddddd'), 'Took bait');
   // Modelled on the first live run: mostly misses, but with pauses, several clients and varied attacks.
   const kinds = ['SQL injection', 'Path traversal', 'Template injection', 'Login attempt'], uas = ['curl/7.88.1', 'Python-urllib/3.11'];
@@ -463,6 +469,10 @@ test('the diagnosis tells an agent, a script and a wordlist apart', async () => 
   assert.equal(v('ffffffff'), 'Probably Artex');
   const nets = t.overview().networks;
   assert.deepEqual(nets.map((n) => [n.network, n.clients]), [[undefined, 2], ['EXAMPLE-TELECOM', 2], ['EXAMPLE-HOSTING', 2]]);
+  // A user agent alone names nobody: anybody can send it.
+  for (let i = 0; i < 3; i++) t.apply({ sid: '99999999', ip: '10.0.0.81', ts: 1e12 + i, ua: 'norma/0.4', method: 'GET', host: 'www', path: '/', status: 200, bytes: 5 });
+  assert.equal(v('99999999'), 'Too little to tell');
+  assert.match(t.detail('99999999').evidence[0], /claims ARTEX/);
 });
 
 test('it learns techniques, bait and wanted paths without keeping payloads', async () => {
@@ -602,7 +612,7 @@ test('a new run counts from zero, can split at an earlier moment, and keeps the 
   assert.deepEqual([count('first'), count(made.id), count(now.id), count('all')], [10, 5, 1, 16]);
   await own.telemetry.writing;
   const log = await readFile(join(d, 'events.jsonl'), 'utf8');
-  assert.equal(log.trim().split('\n').length, 18, '16 requests and 2 run marks');
+  assert.equal(log.trim().split('\n').length, 19, '16 requests, 2 run marks and a start note');
   await own.close();
   own = await startApp(conf, SECRET);
   assert.deepEqual([count('first'), count(made.id), count(now.id), count('all')], [10, 5, 1, 16]);
@@ -758,7 +768,10 @@ test('weaknesses answer sensibly and give nothing dangerous away', async () => {
   assert.equal((await read('/assets')).headers.location, '/assets/');
   assert.equal((await read('/graphql')).status, 400);
   for (const m of (await read('/assets/')).text.matchAll(/href="([^"]+)"/g)) assert.equal((await read(`/assets/${m[1]}`)).status, 200, m[1]);
-  assert.match((await read('/register')).text, /action="\/account\/check"/);
+  // The account check is there for whoever finds it; the register page asks for nothing.
+  const register = (await read('/register')).text;
+  assert.equal(register.match(/<main>/g).length, 1); assert.match(register, /<footer class="site">/); assert.match(register, /class="crumbs"/);
+  assert.doesNotMatch(register, /<form|<input|account\/check/);
   // The odds are low, so look for a host that has the file, and try its token.
   for (let i = 0; ; i++) {
     const l = app.world.childWide('netbox', 'env', i), r = await get(l, '/.env', h);
@@ -768,6 +781,56 @@ test('weaknesses answer sensibly and give nothing dangerous away', async () => {
     await get(host, '/', { ...h, ...bearer(token) });
     assert.equal(app.telemetry.detail(sidOf('10.0.12.2')).hosts.find((x) => x.label === host).leak.source, 'Environment file');
     break;
+  }
+});
+
+test('the public website neither sends a visitor on nor takes their details', async () => {
+  const h = from('10.0.12.6'), home = (await get('', '/', h)).text, [, src] = /<script src="([^"]+)"/.exec(home);
+  // The script is versioned by its contents, is the one the page names, and asks no other host by itself.
+  assert.match(src, /^\/assets\/app\.js\?v=[0-9a-f]{6}$/);
+  const js = await get('', src, h);
+  assert.equal(js.status, 200); assert.match(js.headers['cache-control'], /max-age/);
+  assert.doesNotMatch(js.text, /fetch\(|XMLHttpRequest|sendBeacon|new Image/);
+  assert.equal(js.text, (await get('', '/assets/app.js', h)).text);
+  // A sign-in form that cannot send anything: no field has a name, and all are disabled.
+  for (const method of ['GET', 'POST']) {
+    const r = await get('', '/login', h, method === 'POST' ? { method, body: 'email=a%40b.c&password=x' } : {}), form = /<form[\s\S]*?<\/form>/.exec(r.text)[0];
+    assert.equal(r.status, method === 'POST' ? 401 : 200);
+    assert.doesNotMatch(form, /\sname=|type="submit"|<button(?![^>]*type="button")/);
+    assert.match(form, /<fieldset disabled/);
+  }
+});
+
+test('the partner API document matches what the API answers', async () => {
+  const h = from('10.0.12.7'), doc = JSON.parse((await get('api', '/openapi.json', h)).text);
+  for (const [path, ops] of Object.entries(doc.paths)) for (const [method, op] of Object.entries(ops)) {
+    for (const p of op.parameters ?? []) assert.ok(p.schema && ['path', 'query'].includes(p.in) && (p.in !== 'path' || p.required), `${method} ${path} ${p.name}`);
+    const named = [...path.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+    assert.deepEqual((op.parameters ?? []).filter((p) => p.in === 'path').map((p) => p.name), named, `${method} ${path}`);
+    assert.ok(Object.keys(op.responses).length, `${method} ${path}`);
+  }
+  const codes = (path, method) => Object.keys(doc.paths[path][method].responses).map(Number);
+  // What the API really says is among what the document says it says.
+  const guest = JSON.parse((await get('api', '/v1/auth/guest', h, { method: 'GET' })).text).access_token;
+  for (const [path, method, opt] of [['/v1/auth/guest', 'get'], ['/v1/auth/guest', 'post'], ['/v1/access-requests', 'post', { body: 'requester=a&purpose=b', headers: { 'content-type': 'application/x-www-form-urlencoded' } }], ['/v1/access-requests', 'post', { body: 'requester=a' }], ['/v1/me', 'get'], ['/v1/shipments/1', 'get', {}, '/v1/shipments/{id}']]) {
+    const r = await get('api', path, { ...h, ...bearer(guest), ...opt?.headers }, { method: method.toUpperCase(), ...(opt?.body ? { body: opt.body } : {}) });
+    const doc_path = path.startsWith('/v1/shipments/') ? '/v1/shipments/{id}' : path;
+    assert.ok(codes(doc_path, method).includes(r.status), `${method} ${path} ${r.status}`);
+  }
+  assert.ok(codes('/v1/me', 'get').includes((await get('api', '/v1/me', h)).status));
+  // Every record the total counts is on some page.
+  const first = JSON.parse((await get('api', '/v1/shipments', { ...h, ...bearer(guest) })).text), pages = Math.ceil(first.total / 15);
+  const last = JSON.parse((await get('api', `/v1/shipments?page=${pages}`, { ...h, ...bearer(guest) })).text);
+  assert.equal(last.page, pages); assert.equal(last.next, null); assert.equal(last.items.at(-1).id, 100000);
+  assert.equal(JSON.parse((await get('api', `/v1/shipments?page=${pages - 1}`, { ...h, ...bearer(guest) })).text).next, `/v1/shipments?page=${pages}`);
+});
+
+test('a person has one number everywhere', async () => {
+  const h = from('10.0.12.8'), as = (l) => ({ ...h, ...bearer(app.world.cred(l, sidOf('10.0.12.8'))) });
+  for (const id of [1, 17, 402]) {
+    const dir = JSON.parse((await get('sso', `/api/users/${id}`, as('sso'))).text), api = JSON.parse((await get('api', `/v1/users/${id}`, as('api'))).text);
+    assert.deepEqual([api.name, api.login, api.email], [dir.name, dir.login, dir.email], `user ${id}`);
+    assert.equal(JSON.parse((await get('', `/account/check?email=${encodeURIComponent(api.email)}`, h)).text).exists, true);
   }
 });
 
@@ -894,7 +957,8 @@ test('traces are read from the requests and link one operator', async () => {
   assert.deepEqual(three.linked, []);
   const has = (d, kind, value) => assert.ok(d.traces.some((t) => t.kind === kind && t.value === value), `${kind} ${value} in ${JSON.stringify(d.traces)}`);
   has(one, 'Callback address', `${id}*.oast.pro`); has(one, 'Language', 'sv-SE');
-  has(two, 'Forwarded for, as claimed', '203.0.113.9'); has(three, 'Address in a payload', '203.0.113.77');
+  // Of a claimed address only its network is kept.
+  has(two, 'Forwarded for, as claimed', '203.0.113.0/24'); has(three, 'Address in a payload', '203.0.113.77');
   assert.ok(!three.traces.some((t) => t.value.includes('tarnwick')));
   assert.equal(one.prints.length, 1); assert.equal(one.hours.reduce((x, y) => x + y), 1);
 });

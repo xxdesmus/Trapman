@@ -55,17 +55,20 @@ test('files on disk carry a version and a conditional request gets 304', async (
   const css = await get('', '/assets/site.css');
   assert.equal(css.status, 200);
   assert.match(css.headers['cache-control'], /max-age/);
-  assert.ok(css.headers.etag && css.headers['last-modified']);
+  assert.ok(css.headers.etag);
+  // No date of a last change: one fixed at the epoch would outlive a deploy.
+  assert.equal(css.headers['last-modified'], undefined);
   const seen = [], keep = app.telemetry.record;
   app.telemetry.record = (ev) => { seen.push(ev); return keep.call(app.telemetry, ev); };
   let again;
   try { again = await get('', '/assets/site.css', { 'if-none-match': css.headers.etag }); } finally { app.telemetry.record = keep; }
   assert.equal(again.status, 304); assert.equal(again.text, '');
   // What is written down is what went out, not the 200 it would have been.
-  assert.equal(seen.at(-1).status, 304); assert.equal(seen.at(-1).bytes, 0);
+  assert.equal(seen.at(-1).status, 304); assert.equal(seen.at(-1).bytes, 0); assert.equal(seen.at(-1).delivered, false);
   // Only a read is answered so: a POST gets its answer.
   assert.notEqual((await get('', '/assets/site.css', { 'if-none-match': css.headers.etag }, { method: 'POST' })).status, 304);
-  assert.equal((await get('', '/assets/site.css', { 'if-modified-since': css.headers['last-modified'] })).status, 304);
+  // A date alone says nothing about the content: the file is sent again.
+  assert.equal((await get('', '/assets/site.css', { 'if-modified-since': new Date().toUTCString() })).status, 200);
   assert.equal((await get('', '/assets/site.css', { 'if-none-match': '"other"' })).status, 200);
   const home = await get('', '/');
   assert.equal(home.headers.etag, undefined, 'a page made for the visitor has no version');

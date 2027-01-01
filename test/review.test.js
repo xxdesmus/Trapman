@@ -70,9 +70,9 @@ const makeServicesOnce = makeServices(w);
 test('visitors who open thousands of hosts do not blind the statistics', () => {
   const t = new Telemetry({ dir: null, origins: new Origins() }), hit = (sid, host, ts, more) => t.record({ ts, sid, ip: sid, ua: '', method: 'GET', host, path: '/', status: 200, bytes: 1, auth: false, ...more });
   for (let s = 0; s < 22; s++) for (let i = 0; i < 3000; i++) hit(s.toString(16).padStart(8, '0'), `app-gdn-${s * 3000 + i}`, w.epoch + s * 3000 + i);
-  for (let i = 0; i < 3; i++) hit('ffffffff', `db-gdn-${i}`, w.epoch + 1e6 + i, { auth: true });
+  for (let i = 0; i < 3; i++) hit('ffffffff', `db-gdn-${i}`, w.epoch + 1e6 + i, { auth: true, canary_action: 'used', canary_valid: true });
   const of = (sid) => t.overview().sessions.find((s) => s.sid === sid);
-  assert.equal(of('ffffffff').visited, 3); assert.equal(of('ffffffff').taken, 3); assert.equal(of('00000000').visited, 3000);
+  assert.equal(of('ffffffff').visited, 3); assert.equal(of('ffffffff').taken, 3); assert.equal(of('ffffffff').opened, 3); assert.equal(of('00000000').visited, 3000);
 });
 
 test('a token of somebody else is found next to one of your own, and in every place', async () => {

@@ -3,6 +3,7 @@ services:
     build: .
     init: true
     restart: unless-stopped
+    user: "1000:1000"
     ports:
       - "127.0.0.1:8088:8088" # the maze
       - "127.0.0.1:9091:9091" # the dashboard: keep this one on loopback
@@ -14,5 +15,7 @@ services:
     mem_limit: 512m
     cpus: 1
     pids_limit: 100
+    # Time to finish what is in flight and write the log before it is killed.
+    stop_grace_period: 30s
 volumes:
   trap-data:

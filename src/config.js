@@ -7,14 +7,16 @@ import { LANGUAGES } from './languages.js';
 
 // Addresses and networks, in any spelling. One that cannot be read is refused: left out
 // silently, your own scanner would count as a visitor.
-function allowed(text) {
+function allowed(text, key = 'TRAP_ALLOW') {
   const list = new BlockList(), type = (ip) => (isIP(ip) === 6 ? 'ipv6' : 'ipv4');
   for (const entry of text.split(',').map((s) => s.trim()).filter(Boolean)) {
     const m = /^([^/]+)(?:\/(\d{1,3}))?$/.exec(entry), v = m && isIP(m[1]);
-    if (!v || Number(m[2] ?? 0) > (v === 6 ? 128 : 32)) throw new Error(`TRAP_ALLOW: ${entry} is not an IP address or network`);
+    if (!v || Number(m[2] ?? 0) > (v === 6 ? 128 : 32)) throw new Error(`${key}: ${entry} is not an IP address or network`);
     if (m[2] === undefined) list.addAddress(m[1], type(m[1])); else list.addSubnet(m[1], Number(m[2]), type(m[1]));
   }
-  return { has: (ip) => !!isIP(ip) && list.check(ip, type(ip)) };
+  // `key` names the setting, so that numbers saved under another one are not used.
+  const setting = text.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean).sort().join(',');
+  return { has: (ip) => !!isIP(ip) && list.check(ip, type(ip)), key: setting };
 }
 
 function number(env, key, def, min, max, whole = false) {
@@ -26,7 +28,11 @@ function number(env, key, def, min, max, whole = false) {
 
 // "true" used to count as off without a word. It is refused and not taken for a 1, as
 // that would turn a running maze into another one.
-const SWITCHES = ['TRAP_TRUST_PROXY', 'TRAP_CAPTURE', 'TRAP_ADAPT', 'TRAP_COMPACT', 'TRAP_FIREWALL'];
+const SWITCHES = ['TRAP_TRUST_PROXY', 'TRAP_CAPTURE', 'TRAP_ADAPT', 'TRAP_COMPACT', 'TRAP_FIREWALL', 'TRAP_LOG_PRUNE', 'DASH_ALLOW_NONLOCAL'];
+
+// The dashboard speaks plain HTTP and its cookie has no Secure flag: it is meant for
+// this machine, reached through an SSH tunnel. Any other address has to be asked for.
+const LOOPBACK = (host) => host === 'localhost' || host === '::1' || host === '[::1]' || (isIP(host) === 4 && host.startsWith('127.'));
 
 export function loadConfig(env = process.env) {
   for (const key of SWITCHES) if (!/^(1|0|false|no|off)?$/i.test(env[key] ?? '')) throw new Error(`${key} must be 1, or empty for off`);
@@ -50,19 +56,34 @@ export function loadConfig(env = process.env) {
   const languages = [...new Set((env.TRAP_LANGUAGE || '').toLowerCase().split(',').map((s) => s.trim()).filter(Boolean))];
   if (languages.some((l) => !Object.hasOwn(LANGUAGES, l))) throw new Error(`TRAP_LANGUAGE must be empty or a list of ${Object.keys(LANGUAGES).join(', ')}`);
   if (languages.length && env.TRAP_COMPACT !== '1') throw new Error('TRAP_LANGUAGE needs TRAP_COMPACT=1');
+  const dashHost = env.DASH_HOST || '127.0.0.1';
+  if (!LOOPBACK(dashHost) && env.DASH_ALLOW_NONLOCAL !== '1') throw new Error('DASH_HOST must be a loopback address (the dashboard has no TLS); set DASH_ALLOW_NONLOCAL=1 only where something else keeps it private, such as a port published on loopback');
+  const segment = number(env, 'TRAP_LOG_SEGMENT_MB', 0, 0, 10000);
+  const checkpointMs = number(env, 'TRAP_CHECKPOINT_MIN', 15, 0, 1440) * 60000;
+  // A segment is only deleted once a checkpoint holds its numbers, and adapt turns checkpoints off.
+  if (env.TRAP_LOG_PRUNE === '1' && (!segment || !checkpointMs || env.TRAP_ADAPT === '1')) throw new Error('TRAP_LOG_PRUNE needs TRAP_LOG_SEGMENT_MB and checkpoints, and does not go with TRAP_ADAPT');
   return {
     company, tokenPrefix, profile, portal, languages,
     dataDir, port, domain, scheme, epoch,
     host: env.TRAP_HOST || '127.0.0.1',
     publicPort: number(env, 'TRAP_PUBLIC_PORT', port, 0, 65535, true),
-    dashHost: env.DASH_HOST || '127.0.0.1', dashPort: number(env, 'DASH_PORT', 9091, 0, 65535, true),
+    dashHost, dashPort: number(env, 'DASH_PORT', 9091, 0, 65535, true),
     trustProxy: env.TRAP_TRUST_PROXY === '1',
     allow: allowed(env.TRAP_ALLOW || ''),
+    // Addresses of whoever runs the maze: their requests are marked and left out of the numbers.
+    operator: allowed(env.TRAP_OPERATOR_IPS || '', 'TRAP_OPERATOR_IPS'),
     rate: number(env, 'TRAP_RATE', 25, 0.1, 10000), burst: number(env, 'TRAP_BURST', 80, 1, 100000),
     maxActive: number(env, 'TRAP_MAX_ACTIVE', 300, 1, 10000, true), delayMs: number(env, 'TRAP_DELAY_MS', 250, 0, 5000),
     maxLogBytes: number(env, 'TRAP_MAX_LOG_MB', 200, 1, 10000) * 1024 * 1024,
+    // Off by default: the collector that reads the log has to know about sealed segments first.
+    // A segment is only ever deleted with TRAP_LOG_PRUNE=1, once the collector has acknowledged it.
+    segmentBytes: segment * 1024 * 1024, prune: env.TRAP_LOG_PRUNE === '1',
+    // How often the numbers are saved, so that a restart reads only what came after. 0 turns it off.
+    checkpointMs,
     // Off by default: the full record holds personal data of whoever sends it.
     capture: env.TRAP_CAPTURE === '1', maxCaptureBytes: number(env, 'TRAP_MAX_CAPTURE_MB', 2000, 1, 100000) * 1024 * 1024,
+    // 0 keeps every day of the capture.
+    captureDays: number(env, 'TRAP_CAPTURE_DAYS', 0, 0, 3650, true),
     adapt: env.TRAP_ADAPT === '1', compact: env.TRAP_COMPACT === '1', firewall: env.TRAP_FIREWALL === '1',
     asnFile: env.TRAP_ASN_FILE || join(dataDir, 'ip2asn-combined.tsv.gz'),
     secret: env.TRAP_SECRET || null,

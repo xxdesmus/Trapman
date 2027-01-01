@@ -52,7 +52,7 @@ export function anyOrigin(world, host, origin) {
   return world.chance(FLAWS.find((f) => f.key === 'cors').odds, 'flaw', host.label, 'cors') ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true', Vary: 'Origin' } : null;
 }
 
-export function makeFlaws(world, { json, page, link, list, num, known, sealed, esc, nav, sources }) {
+export function makeFlaws(world, { json, page, link, list, num, known, sealed, esc, shell, sources }) {
   const { int, pick, chance, hex, profile } = world;
   const text = (body, status = 200, type = 'text/plain; charset=utf-8', headers) => ({ status, type, body, ...(headers ? { headers } : {}) });
   // Only what is written in JavaScript has a package list and such a trace.
@@ -118,7 +118,7 @@ export function makeFlaws(world, { json, page, link, list, num, known, sealed, e
       const n = Number(path.split('/')[2]);
       if (n < INVOICES[0] || n >= INVOICES[1] + world.grown(ctx, EVERY, (i) => world.nth(i, EVERY, 'ivd')) || path !== `/invoices/${n}`) return null;
       const who = V ? V.stranger('inv', n) : world.one('inv', n);
-      return page(`Invoice ${n}`, `${nav}<h1>Invoice ${n}</h1><p>${esc(world.city('ivc', n))} ${pick(profile.billed, 'ivk', n)}, attention ${esc(who.name)} (${esc(who.email)})</p>${list([`Date ${(world.vary ? world.nth(INVOICES[1] - 1 - n, EVERY, 'ivd') : world.date(700, 'ivd', n)).slice(0, 10)}`, profile.invoice(esc(world.city('ivf', n)), esc(world.city('ivt', n))), `Amount EUR ${(180 + int(2400000, 'iva', n) / 100).toFixed(2)}`, `Account **** ${String(int(10000, 'ivl', n)).padStart(4, '0')}`, chance(0.8, 'ivp', n) ? 'Paid' : 'Open'])}`);
+      return page(`Invoice ${n}`, shell(`<section><div class="wrap"><h1>Invoice ${n}</h1><p>${esc(world.city('ivc', n))} ${pick(profile.billed, 'ivk', n)}, attention ${esc(who.name)} (${esc(who.email)})</p>${list([`Date ${(world.vary ? world.nth(INVOICES[1] - 1 - n, EVERY, 'ivd') : world.date(700, 'ivd', n)).slice(0, 10)}`, profile.invoice(esc(world.city('ivf', n)), esc(world.city('ivt', n))), `Amount EUR ${(180 + int(2400000, 'iva', n) / 100).toFixed(2)}`, `Account **** ${String(int(10000, 'ivl', n)).padStart(4, '0')}`, chance(0.8, 'ivp', n) ? 'Paid' : 'Open'])}</div></section>`));
     },
     graphql: ({ q, method, body, type: sent }) => {
       let ask = q.get('query') || '';
@@ -157,10 +157,7 @@ export function makeFlaws(world, { json, page, link, list, num, known, sealed, e
   return (ctx) => {
     const { path, host } = ctx;
     if (host.role === 'store') return null;
-    if (host.role === 'portal') {
-      if (path === '/register') return page('Register', `${nav}<h1>Customer account</h1><p>${profile.register} Check whether your address already has one:</p><form action="/account/check"><label>E-mail <input name="email"></label> <button>Check</button></form>`);
-      if (path === '/invoices') return page('Invoices', `${nav}<h1>Invoices</h1><p>Open an invoice with the number from the e-mail, for example ${link(`/invoices/${INVOICES[0] + 8213}`, String(INVOICES[0] + 8213))}.</p>`);
-    }
+    if (host.role === 'portal' && path === '/invoices') return page('Invoices', shell(`<section><div class="wrap"><h1>Invoices</h1><p>Open an invoice with the number from the e-mail, for example ${link(`/invoices/${INVOICES[0] + 8213}`, String(INVOICES[0] + 8213))}.</p></div></section>`));
     const f = FLAWS.find((x) => !x.built && x.at.test(path));
     if (f && has(host, f)) return answer[f.key](ctx);
     // A folder without its slash, as a web server answers it.

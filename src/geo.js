@@ -19,7 +19,7 @@ export const EUROPE = {
   home: [['gdn', 'Gdansk'], ['ham', 'Hamburg'], ['rtm', 'Rotterdam'], ['got', 'Gothenburg'], ['rix', 'Riga'], ['osl', 'Oslo']],
 };
 
-// A forwarding company in the United States that ships to the Gulf and to Turkey.
+// A forwarding company in the United States that ships to Turkey and the Middle East.
 // Its own offices are American, the offices it ships through are not, and an account
 // is in dollars or in the currency of the country it is in.
 export const GULF = {

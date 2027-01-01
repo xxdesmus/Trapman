@@ -27,7 +27,7 @@ const clock = (ts) => new Date(ts).toLocaleTimeString('en-GB');
 // Below the numbers of one run stands what was reached in the whole log.
 function renderTiles(t, whole) {
   $('tiles').replaceChildren(...[
-    [t.operators, t.operators < t.sessions ? `Operators, from ${t.sessions} addresses` : 'Operators'], [t.hooked, 'Operators who used a bait'], [t.depth, 'Deepest level reached', whole.depth], [t.hosts.toLocaleString('en'), 'Hosts visited', whole.hosts], [compact.format(t.requests), 'Requests'], [range(t.tokens), 'Est. tokens burned, if they use an AI'],
+    [t.operators, t.operators < t.sessions ? `Visitor groups across ${t.sessions} addresses` : 'Visitors'], [t.hooked, 'Visitors who used their own canary credential'], [t.depth, 'Deepest level reached', whole.depth], [t.hosts.toLocaleString('en'), 'Hosts visited', whole.hosts], [compact.format(t.requests), 'Requests'], [range(t.tokens), 'Est. tokens burned, if they use an AI'],
     [t.tokens ? t.cost.map(money).join(' to ') : '–', 'Est. cost to them, cheap to expensive model'], [t.tokens ? span(t.busy) : '–', 'Time kept busy, all their addresses'],
   ].map(([v, label, all]) => el('div', { className: 'tile' }, el('b', { textContent: v }), el('span', { textContent: label }),
     all !== undefined && run !== 'all' && runs.length > 1 ? el('span', { className: 'whole', textContent: `${all.toLocaleString('en')} in all runs` }) : null)));
@@ -62,7 +62,7 @@ function renderSessions(data) {
   list.forEach((s, i) => {
     const r = rowFor(s);
     r.tr.className = s.sids ? 'op' : `${group.has(s.sid) ? 'part' : ''}${s.sid === selected ? ' sel' : ''}`;
-    if (s.sids) r.pick.textContent = `One operator, ${s.sids.length} addresses`;
+    if (s.sids) r.pick.textContent = `Possible link: ${s.sids.length} addresses`;
     r.fill.style.width = `${(s.depth / max) * 100}%`;
     r.depth.textContent = s.depth;
     r.verdict.textContent = s.verdict;
@@ -128,7 +128,7 @@ function renderDetail(d) {
       d.prints.length ? el('li', { textContent: `${d.prints.length} HTTP fingerprint${d.prints.length === 1 ? '' : 's'}: ${d.prints.slice(0, 6).map(([p, n]) => `${p} ${n}`).join(', ')}` }) : null,
       el('li', { textContent: `Requests by hour, UTC: ${d.hours.map((n, h) => [h, n]).filter(([, n]) => n).map(([h, n]) => `${String(h).padStart(2, '0')}h ${n}`).join(', ')}` })),
     d.origin.kind === 'internet' ? el('p', {}, el('a', { href: `https://rdap.org/ip/${encodeURIComponent(d.ip.includes(':') ? `${d.ip}::` : d.ip)}`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Look up the owner and abuse contact' }), el('span', { className: 'muted', textContent: ' (opens rdap.org and tells it this address)' })) : null,
-    d.linked.length ? el('h3', { textContent: 'Probably the same operator (shared token, cookie or callback address)' }) : null,
+    d.linked.length ? el('h3', { textContent: 'Linked by a shared token, cookie or callback address' }) : null,
     d.linked.length ? el('ul', {}, ...d.linked.map((l) => el('li', { textContent: `${address(l.ip)}, ${network(l.origin)}` }))) : null,
     el('h3', { textContent: 'Clients, as declared' }),
     el('p', { textContent: d.tools.map(([t, n]) => `${t} ${n}`).join(', ') }),
@@ -228,10 +228,13 @@ async function refresh() {
       if (wanted !== selected || asked !== run) return;
       if (d) renderDetail(d); else clearDetail('This client has not been seen in this run.');
     }
-    const problem = data.log.full ? 'Log limit reached: new events are only kept in memory' : data.log.error ? `Log cannot be written: ${data.log.error}` : '';
-    const c = data.capture, trouble = problem || (c?.full ? 'Capture limit reached: full records are no longer kept' : c?.error ? `Capture cannot be written: ${c.error}` : '');
+    // Whatever the numbers miss is said, not hidden: a count that looks complete and is not misleads.
+    const l = data.log, problem = l.full ? 'Log limit reached: new events are only kept in memory' : l.error ? `Log cannot be written: ${l.error}`
+      : l.segments?.error ? `Log files cannot be rotated: ${l.segments.error}` : l.dropped ? `${l.dropped.toLocaleString('en')} requests were not written: the disk was too slow`
+      : l.partial ? 'Some older log files are missing: the numbers are incomplete' : l.startup?.rejected ? `${l.startup.rejected.toLocaleString('en')} requests were turned away while the log was read at the last start` : '';
+    const c = data.capture, trouble = problem || (c?.full ? `Capture limit reached: full records are no longer kept${c.days ? ' until old days are deleted' : ''}` : c?.error ? `Capture cannot be written: ${c.error}` : '');
     state.className = trouble ? 'bad' : '';
-    state.textContent = trouble || `Live, updated ${new Date().toLocaleTimeString('en-GB')}${c ? `. Full capture on, ${(c.bytes / 1e6).toFixed(1)} MB` : ''}`;
+    state.textContent = trouble || `Live, updated ${new Date().toLocaleTimeString('en-GB')}${c ? `. Full capture on, ${(c.bytes / 1e6).toFixed(1)} MB, ${c.days ? `kept ${c.days} days` : 'kept until deleted by hand'}` : ''}`;
   } catch (e) {
     state.className = 'bad';
     state.textContent = `Connection lost: ${e.name === 'TimeoutError' ? `no answer in ${LIMIT / 1000} seconds` : e.message}`;

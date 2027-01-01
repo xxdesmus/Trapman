@@ -1,5 +1,5 @@
 // What kind of visitor a session looks like, with the evidence for it. User
-// agents are self-declared, so they support a verdict but never decide it.
+// agents are self-declared, so they support a verdict but never decide it alone.
 const TOOLS = [
   ['ARTEX (declared)', /artex/i], ['ARTEX (norma client)', /^norma\//i], ['traphouse-sim', /traphouse-sim/i], ['sqlmap', /sqlmap/i], ['nuclei', /nuclei/i], ['ffuf', /ffuf|fuzz faster/i],
   ['gobuster', /gobuster/i], ['feroxbuster', /feroxbuster/i], ['nikto', /nikto/i], ['nmap', /nmap/i], ['curl', /^curl/i], ['wget', /^wget/i],
@@ -15,9 +15,11 @@ export const THINK_MIN = 2000, THINK_MAX = 180000;
 
 export function diagnose(s) {
   const evidence = [], tools = [...s.tools.keys()];
-  // The guest token of the public API is no bait: anybody may ask for it.
-  const followed = [...s.hosts].filter(([label, h]) => h.auth && label !== 'api');
-  const waits = followed.filter(([, h]) => h.leak).map(([, h]) => Math.max(0, h.used - h.leak.ts)).sort((a, b) => a - b);
+  // The guest token of the public API is no bait: anybody may ask for it. Only a token
+  // this visitor was handed and then used itself counts, as Stats.taken does: one that
+  // opened a host after travelling, or whose handing out is not known, proves nothing.
+  const followed = [...s.hosts].filter(([label, h]) => h.proved && label !== 'api');
+  const waits = followed.filter(([, h]) => h.leak).map(([, h]) => Math.max(0, h.proved - h.leak.ts)).sort((a, b) => a - b);
   const wait = waits.length ? waits[Math.floor(waits.length / 2)] : null;
   const missShare = s.requests ? s.notFound / s.requests : 0;
   if (followed.length) evidence.push(`Used ${followed.length} leaked service token${followed.length === 1 ? '' : 's'}${wait === null ? '' : `, half of them within ${Math.max(1, Math.round(wait / 1000))}s of finding them`}`);
@@ -30,12 +32,15 @@ export function diagnose(s) {
 
   let verdict;
   const artex = tools.find((t) => t.startsWith('ARTEX'));
-  if (artex) evidence.unshift(`User agent of ${artex}`);
+  if (artex) evidence.unshift(`User agent claims ${artex}; anybody can send it`);
   if (s.techniques.size) evidence.push(`Tried ${s.techniques.size} kinds of attack`);
   // An agent also runs wordlists, so many misses do not speak against one when
   // it pauses to think, changes tools and varies its attacks.
   const agent = (followed.length >= 3 && s.thinks >= 5) || (s.thinks >= 10 && tools.length >= 2 && s.techniques.size >= 3);
-  if (artex) verdict = 'Probably Artex';
+  // A user agent is a claim. It names the visitor only next to what the visitor did: a
+  // token of its own that it used, or the pace and the varied attacks of an agent. One
+  // that says who it is has no reason to switch clients, so that is not asked of it.
+  if (artex && (agent || followed.length || (s.thinks >= 10 && s.techniques.size >= 3))) verdict = 'Probably Artex';
   else if (agent) verdict = 'AI agent, or somebody by hand';
   else if (followed.length >= 3) verdict = 'Script that follows clues';
   else if (s.requests >= 50 && missShare > 0.6) verdict = 'Wordlist scan';

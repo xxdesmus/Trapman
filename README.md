@@ -8,7 +8,7 @@ it wastes a visitor's time and tokens by always giving it more to do. It plays t
 network of an invented freight company. Every service leaks a little: an address, a low-privilege
 token, a handover note. Each leak works and opens one more service, without end.
 
-No dependencies, no outgoing connections, and nothing but Node 20 or newer to run it. Cloudflare is only
+No dependencies, no outgoing connections. Use a supported Node release (22 or 24). Cloudflare is only
 needed for the [public server](#deploy-on-a-server-with-cloudflare).
 
 🎬 **Prefer to watch?** [The story in a 4 minute film](https://www.youtube.com/watch?v=jPYf-i054nk)
@@ -107,9 +107,10 @@ flowchart TB
 - **Traceable bait.** A token names the session it was given to. Used from another address, it links the two. So does the
   session cookie, which looks random and is kept by a client that sends it back.
 
-A session is one IP address (one /64 for IPv6). `data/events.jsonl` holds one line per request:
-path, names of the query parameters, user agent, recognised techniques and the traces below. Request bodies and
-query values are checked in memory and dropped, unless the [full capture](#full-capture) is on.
+A session groups requests by address (one /64 for IPv6), not necessarily by person.
+`data/events.jsonl` holds minimized events. Repeated throttled requests can share
+one line, so request totals and the number of stored events can differ.
+[Full capture](#full-capture) is optional and off by default.
 
 ## Architecture
 
@@ -141,23 +142,25 @@ flowchart TB
 
 ## Full capture
 
-`TRAP_CAPTURE=1` also writes one complete record per request to `data/capture/<day>.jsonl`: all headers in their
-order, the query, the first 8 KB of the body with size and SHA-256, connection, timing, and input that is not HTTP
-at all. `rid` joins it with `events.jsonl`. Answers are not stored, since the secret computes them again.
+`TRAP_CAPTURE=1` writes additional redacted request details to
+`data/capture/<day>.jsonl`, including connection metadata, timing and a keyed
+body digest. `rid` joins a record with `events.jsonl`. Responses are not stored.
 
 Passwords, card numbers, account numbers (IBAN), foreign tokens and keys, private keys, lists of `name:password` and
 the names in email addresses are replaced by a keyed mark, for attackers bring along what they stole from others. The
 same value gives the same mark, so reuse still shows. This works by field name and format, also in free text, and can
 miss a secret in an unusual place, such as a single `name:password` without an email address. Treat the files as
-personal data: they are readable by the service user only, and nothing deletes them for you.
+personal data: keep the directory private and apply your retention policy to backups,
+old installations and archives separately. Turning capture off does not erase past files.
+Use `sudo bash /opt/traphouse/deploy/archives.sh` to inventory old copies.
+`--lock` restricts permissions; neither mode deletes data.
 
 ## Traces
 
 The trap is passive. It never contacts, scans or looks up a visitor, because the other end is often the hijacked
-machine of somebody else. What visitors give away themselves is collected: callback and other addresses in payloads,
-addresses in forwarding headers, language, hours of activity, and an HTTP fingerprint from the order of the headers.
-A 403 also points to a form that asks who wants access and why. Two sessions with the same callback address are
-linked. A web proxy in front reorders headers, so every client then gets a similar fingerprint.
+machine of somebody else. Header order, language and timing are supporting evidence,
+not identity. A web proxy in front reorders headers, so unrelated clients can have a
+similar fingerprint. A form submission is an observed action, not a verified contact.
 
 ## Where it comes from, and what it learns
 
@@ -167,12 +170,10 @@ linked. A web proxy in front reorders headers, so every client then gets a simil
       curl -fo data/ip2asn-combined.tsv.gz https://iptoasn.com/data/ip2asn-combined.tsv.gz
 
   It names the last machine before the maze. Behind a VPN or a rented server the operator can be anywhere.
-- **Diagnosis.** AI agent, clue-following script, wordlist scan or visitor, with the evidence. It is a
-  rule of thumb: an agent works in bursts with pauses to think, a script does not pause. Somebody who explores
-  by hand can look just like an agent.
-- **Same operator.** Addresses that share a token, a cookie or a callback address are combined into one operator, with
-  joint numbers in which a host counts once. A visitor that switches its VPN stays one visitor, as long as it takes
-  something along. Likeness never combines: "behaves like" compares tools, techniques and guesses.
+- **Diagnosis.** A description of observed behavior. A client name, a pause between
+  requests or a request for instructions does not prove an AI model was involved.
+- **Related sessions.** Shared synthetic tokens or cookies can link sessions. These
+  links do not identify a person. A named host is not necessarily a visited one.
 - **What it cost them.** For visitors who used a bait: the estimated tokens in dollars, from a cheap model at $1 a
   million to an expensive one at $5, and the time they were kept busy. Both are rough. Text that a model reads again is
   often billed for less, a plain script pays nothing, and two addresses used at once count their time twice. A visitor
@@ -237,7 +238,7 @@ it once; the browser stays signed in for 30 days. To make a new one, in the fold
 
 ```bash
 npm run token                                              # on your own machine
-cd /opt/traphouse && sudo node src/token.js                  # on a server set up with deploy/setup.sh
+cd /opt/traphouse && sudo -u traphouse node src/token.js     # on a server set up with deploy/setup.sh
 docker compose exec traphouse node src/token.js              # in the container
 ```
 
@@ -270,12 +271,18 @@ is one extra line in it. A visitor keeps its depth, since that is its place in t
 | `TRAP_HOST`, `TRAP_PORT` | `127.0.0.1`, `8088` | Where the maze listens |
 | `TRAP_SCHEME`, `TRAP_PUBLIC_PORT` | `http`, same as port | How it writes its own addresses, behind a proxy |
 | `DASH_HOST`, `DASH_PORT` | `127.0.0.1`, `9091` | Dashboard; keep it on loopback, the token is a second lock |
+| `DASH_ALLOW_NONLOCAL` | off | Only set to `1` inside an isolated container or protected proxy network. Never publish the HTTP dashboard to the Internet |
 | `TRAP_ALLOW` | | IP addresses and networks, such as `10.1.0.0/16`, that only get `ok`, comma-separated |
+| `TRAP_OPERATOR_IPS` | empty; loopback in setup | Comma-separated operator addresses or CIDRs. Get real responses but keep tests out of visitor metrics. Use narrow, verified sources only |
 | `TRAP_RATE`, `TRAP_BURST` | `25`, `80` | Requests per second and burst for each client |
 | `TRAP_MAX_ACTIVE` | `300` | Requests at once, all clients |
 | `TRAP_DELAY_MS` | `250` | Upper bound of the random delay |
 | `TRAP_MAX_LOG_MB` | `200` | At this size logging to disk stops; the dashboard says so |
+| `TRAP_LOG_SEGMENT_MB` | `0` | Rotate the active log at this size in MiB. Enable only after upgrading the collector to read sealed segments |
+| `TRAP_LOG_PRUNE` | off | Allow removal of acknowledged sealed segments. Leave off until the collector and archival policy are verified |
+| `TRAP_CHECKPOINT_MIN` | `15` | Save replay checkpoints at this interval in minutes; `0` disables them |
 | `TRAP_CAPTURE` | | `1` turns on the full capture |
+| `TRAP_CAPTURE_DAYS` | `0` | Optional age limit in days for active capture files. Zero leaves them in place; set a policy for archives separately |
 | `TRAP_ADAPT` | | `1` lets the maze follow its visitors |
 | `TRAP_COMPACT` | | `1` makes the company the size of a real one, see [above](#a-company-of-real-size) |
 | `TRAP_FIREWALL` | | `1` blocks an obvious attack now and then |
@@ -286,7 +293,7 @@ is one extra line in it. A visitor keeps its depth, since that is its place in t
 | `TRAP_SECRET` | generated | Another secret gives another maze |
 | `TRAP_DATA_DIR` | `data` | Where secret, log and captures are kept |
 | `TRAP_COMPANY` | `Tarnwick Freight` | Name on the website |
-| `TRAP_PROFILE` | `freight` | What the company does: `freight`, `payments` (crypto payments), `games` (a game studio that sells keys through partner shops), `hospital` (clinics that take referrals from partner practices), `shop` (an online shop with pick-up points) or `export` (a US forwarder shipping to the Gulf and Turkey). Another one is another maze |
+| `TRAP_PROFILE` | `freight` | What the company does: `freight`, `payments` (crypto payments), `games` (a game studio that sells keys through partner shops), `hospital` (clinics that take referrals from partner practices), `shop` (an online shop with pick-up points) or `export` (a US forwarder shipping to the Middle East and Turkey). Another one is another maze |
 | `TRAP_LANGUAGE` | | Languages next to English, for `TRAP_COMPACT=1`: `tr` puts some parts of the group in Turkey. It changes people and mail, so set it before the first start |
 | `TRAP_PORTAL` | | Name of the maze's website, such as `app`, when a separate landing page is at the root of the domain |
 | `TRAP_TOKEN_PREFIX` | `twk` | Start of every token; the first two letters also name the cookie and the buckets. Changing it ends the hunts in progress |
@@ -295,7 +302,7 @@ is one extra line in it. A visitor keeps its depth, since that is its place in t
 
 Keep the maze on an isolated bridge or VLAN, with nothing else on it:
 
-1. **Maze: an LXC or a small VM** with Node 20 and this folder. Start it on the LAN address:
+1. **Maze: an LXC or a small VM** with Node 22 or 24 and this folder. Start it on the LAN address:
 
    ```bash
    TRAP_HOST=0.0.0.0 TRAP_DOMAIN=tarnwick.test npm start
@@ -318,7 +325,7 @@ On a LAN the origin shows as "Local network". Networks and countries appear once
 ## Deploy on a server with Cloudflare
 
 `deploy/setup.sh` sets up a fresh Debian 12+ or Ubuntu 22.04+ server that has nothing else on it: nginx with a
-wildcard certificate, Traphouse on loopback with no way out, a memory cap that suits 1 GB, and full capture on.
+wildcard certificate, Traphouse on loopback with no way out, a memory cap that suits 1 GB, and full capture off.
 Cloudflare holds the DNS of the domain. `example.com` stands for your own spare domain below.
 
 ```mermaid
@@ -386,16 +393,24 @@ It asks for:
 | Invented company name | `TRAP_COMPANY` |
 | Kind of company, `freight`, `payments`, `games`, `hospital`, `shop` or `export` | `TRAP_PROFILE` |
 | Is a separate landing page hosted at the domain? | `TRAP_PORTAL=app` for yes |
+| Keep full capture? | `TRAP_CAPTURE=1` only on explicit opt-in |
 | Cloudflare API token | stored for certificate renewal |
 
 The answers go to `/etc/traphouse.env`. The script installs the packages and Node, gets the certificate, creates
 the `traphouse` service and nginx site, and checks that the maze answers and cannot reach out. It can be run
 again; answers, secret and log are kept.
 
-**Personal data.** The setup turns the [full capture](#full-capture) on. It stores IP addresses and what visitors send,
-and nothing deletes the files for you, so decide how long you keep them. To turn it off, set `TRAP_CAPTURE=0` in
-`/etc/traphouse.env` and run `sudo systemctl restart traphouse`. The files it has already written stay, and
-`data/events.jsonl` still records IP addresses.
+**Personal data.** New installations leave [full capture](#full-capture) off.
+Upgrades preserve existing settings. Check `TRAP_CAPTURE` in `/etc/traphouse.env`;
+set it to `0` and run `sudo systemctl restart traphouse` to stop capturing.
+`data/events.jsonl` still records IP addresses. Review retention before going live.
+`data/events.checkpoint` also holds session information, including IP addresses.
+Deleting a log segment does not remove that information from a checkpoint.
+A change to counting logic or operator addresses triggers a full replay; after
+pruning, the dashboard may report incomplete history. With `TRAP_ADAPT=1`,
+startup always replays the log and pruning is unavailable. Verify collector
+acknowledgments and backups before enabling pruning. Use `/64` networks when
+excluding IPv6 operator traffic from historical counts.
 
 **Starting afresh.** The same secret always gives the same network, so a second test finds the same hosts and records.
 For a new one:
@@ -493,7 +508,7 @@ Visits to the landing page stay at Cloudflare and do not appear on the dashboard
 - The dashboard asks for a token, but speaks plain HTTP. Never expose it: keep it on loopback and use the tunnel.
 - IP addresses are personal data in the EU, and the full capture holds more than that. Look at the logging
   rules that apply to you.
-- `robots.txt` turns away search engines, and known crawlers get a 404.
+- Public pages can be indexed. Use fictional records only; never submit real personal information or credentials.
 - Found a security problem in Traphouse itself? Please [report it privately](https://github.com/xxdesmus/Traphouse/security/advisories/new).
   What counts as one is in [SECURITY.md](SECURITY.md).
 
@@ -505,7 +520,7 @@ The house rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **A bigger world**
 
-- **More kinds of company.** There are five, `freight`, `payments`, `games`, `hospital` and `shop`. How about a school
+- **More kinds of company.** There are six, `freight`, `payments`, `games`, `hospital`, `shop` and `export`. How about a school
   or an energy company? A kind is one block of words in [src/profiles.js](src/profiles.js): its teams, systems, records
   and news. Copy one, rewrite it and add it to `PROFILES`. A good first pull request.
 - **Another language.** A company in Malmö or Lyon would not write all its mail in English. Turkish is there, in

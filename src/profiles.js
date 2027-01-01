@@ -148,10 +148,11 @@ const SHOP = {
   invoice: (a, b) => `Commission, pick-up points ${a} and ${b}`, register: 'Accounts are made in the app and not on this site.',
 };
 
-// A forwarding company in the United States that ships to the Gulf and to Turkey. Its
-// own offices are American, the ones it ships through are not: see `geo` in geo.js.
+// A forwarding company in the United States that ships to Turkey and the Middle East. Its
+// own offices are American, the ones it ships through are not: see `geo` in geo.js. What
+// it says of its reach names the countries its shipments go to, and no more.
 const EXPORT = {
-  headline: 'From American warehouses to the Gulf', intro: 'Air and sea forwarding for 1,400 shippers in 11 countries, with our own bonded warehouses in the United States and agents in Turkey and the Gulf.',
+  headline: 'From American warehouses to the Middle East', intro: 'Air and sea forwarding for 1,400 shippers, from our own bonded warehouses in the United States to agents in Turkey, the Gulf, Jordan, Lebanon and Iraq.',
   services: ['Air freight', 'Sea freight', 'Bonded warehousing', 'Customs clearance'],
   teams: ['Customs', 'Operations', 'Billing', 'Platform', 'Warehouse', 'Data', 'Support', 'Integrations'],
   systems: ['billing', 'customs', 'freight', 'routing', 'warehouse', 'invoicing', 'tracking', 'ledger', 'manifest', 'partner', 'pricing', 'dispatch'],
@@ -159,7 +160,7 @@ const EXPORT = {
   apps: ['driver-app', 'edi-client', 'scanner-fw', 'updater'],
   geo: 'GULF',
   lookup: { path: '/tracking', title: 'Tracking', file: 'tracking' }, ref: 'US', item: 'shipment', type: 'Shipment', api: 'Book and track shipments from your own systems.',
-  // It ships one way: out of an American warehouse, to an agent in Turkey or the Gulf.
+  // It ships one way: out of an American warehouse, to an agent in Turkey or the Middle East.
   record: (w, label, id) => ({
     status: w.pick(['booked', 'in_transit', 'customs_hold', 'delivered'], label, 'st', id), origin: w.pick(w.geo.origin, label, 'from', id), destination: w.pick(w.geo.destination, label, 'to', id), weight_kg: 80 + w.int(23000, label, 'kg', id),
   }),

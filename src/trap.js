@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { STATUS_CODES } from 'node:http';
 import { headerAttacks, sidesteps, stepsUp, techniquesOf } from './learn.js';
 import { makeCensor } from './capture.js';
-import { tracesOf } from './traces.js';
+import { tidyTraces, tracesOf } from './traces.js';
+import { Provenance } from './provenance.js';
 import { pageKind } from './adapt.js';
 import { blockPage } from './firewall.js';
 import { makeCookie } from './cookie.js';
@@ -50,19 +51,38 @@ function unreadable(code) {
   return `HTTP/1.1 400 Bad Request\r\nServer: nginx\r\nDate: ${new Date().toUTCString()}\r\nContent-Type: text/html\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`;
 }
 
-export function createTrap({ cfg, world, handle, telemetry, capture, adapt, firewall }) {
+export function createTrap({ cfg, world, handle, telemetry, capture, adapt, firewall, provenance = new Provenance() }) {
   const censor = makeCensor(world), cookie = makeCookie(world);
+  // What a visitor writes into a path, a user agent or a host name goes through the same
+  // censor as the full record before it is written down or counted anywhere: a secret or
+  // a mailbox of somebody else becomes a keyed mark there as well. Only a bounded piece
+  // is read, as only a bounded piece is kept.
+  const clean = (s, n) => censor.text(String(s || '').slice(0, 4096)).slice(0, n);
+  // Our own checks: they go through the real handler and get the real answer, and their
+  // line says so. Known by the address alone; a header would be a claim anybody can send.
+  const isOperator = (ip) => !!cfg.operator?.has(ip);
   let connections = 0;
   const buckets = new Map(), busy = new Map();
   let active = 0;
 
-  // Those that were only counted: one line for all of them, once a minute at most.
-  const untold = new Set();
+  // Those that were only counted: one line for all of them, once a minute at most. Turned
+  // away by the rate limit (429) and turned away because the whole server was full (503)
+  // are counted apart, as they mean different things.
+  // What they sent is censored only for the one line that is written; until then a
+  // bounded piece of it is held, so 20000 buckets cannot hold much.
+  const held = (s) => String(s || '').slice(0, 1024);
+  const untold = new Set(), told = (like, more) => ({ ...like, ua: clean(like.ua, 200), path: clean(like.path, 300), ts: Date.now(), rid: randomUUID(), more });
   function tell(b) {
-    if (untold.delete(b) && b.more) telemetry.record({ ...b.like, ts: Date.now(), rid: randomUUID(), more: b.more - 1 });
-    b.more = 0;
+    if (untold.delete(b)) {
+      if (b.more) telemetry.record(told(b.like, b.more - 1));
+      if (b.shed) telemetry.record(told(b.shedLike, b.shed - 1));
+    }
+    b.more = 0; b.shed = 0;
   }
-  const missed = (b, like) => { b.more = (b.more || 0) + 1; b.like = like; untold.add(b); };
+  const missed = (b, like) => {
+    if (like.status === 503) { b.shed = (b.shed || 0) + 1; b.shedLike = like; } else { b.more = (b.more || 0) + 1; b.like = like; }
+    untold.add(b);
+  };
   function flush() { for (const b of [...untold]) tell(b); }
   function bucketOf(key, now) {
     let b = buckets.get(key);
@@ -96,26 +116,22 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
 
   // Every credential is a canary. Its exact value, and the page that showed it, are kept
   // for a while, as a keyed hash and never the value itself, so that a later use names
-  // the lure it came from. What is kept is lost on a restart, as the buckets are.
+  // the lure it came from. They outlast a restart, for a limited time and number.
   // The first page to show a value keeps it: in the ordinary maze a host has one
   // credential per session, whichever page names it, and the first one is where the
   // visitor learned it.
-  const handed = new Map(), canaryKey = (token) => world.hex(16, 'canary', token);
-  function handOut(made, leaks, sid, from, path) {
+  const canaryKey = (token) => world.hex(16, 'canary', token);
+  function handOut(made, leaks, sid, from, path, ts) {
     for (const m of made) {
       if (m.sid !== sid || !leaks.includes(m.label)) continue;
-      const k = canaryKey(m.token), had = handed.get(k);
-      // One still in use moves to the newest end, so the cap reaches an old one first.
-      handed.delete(k);
-      if (!had && handed.size >= 50000) handed.delete(handed.keys().next().value);
-      handed.set(k, had ?? { label: m.label, sid, from, path: path.slice(0, 120) });
+      provenance.add(canaryKey(m.token), { label: m.label, sid, from, path: path.slice(0, 120), ts });
     }
   }
   // used: on its own host, by the session it was handed to. shared: on its own host, by
   // another session, so it travelled. wrong_host: somewhere it does not open, which still
   // says the visitor read the page. Only the first proves this visitor took this lure.
   function canaryOf(token, label, issuer, sid) {
-    const h = token && token.length <= 400 ? handed.get(canaryKey(token)) : null;
+    const h = token && token.length <= 400 ? provenance.get(canaryKey(token)) : null;
     if (!h) return null;
     const action = h.label !== label || !issuer ? 'wrong_host' : issuer === sid ? 'used' : 'shared';
     return { from: h.from, path: h.path, action, valid: action === 'used' };
@@ -155,7 +171,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
 
   async function onRequest(req, res) {
     const started = Date.now(), requestId = randomUUID();
-    const ip = address(req), key = clientKey(ip), sid = world.hex(8, 'sid', key);
+    const ip = address(req), key = clientKey(ip), sid = world.hex(8, 'sid', key), operator = isOperator(ip);
     const bare = byAddress(req.headers.host), host = bare ? world.resolve(world.hostName('www')) : world.resolve(req.headers.host);
     let url;
     // Two slashes at the start are a path here, not the name of a host.
@@ -221,7 +237,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
         fresh = ctx.fresh || null; puzzle = ctx.puzzle || null; bait = ctx.bait || null; lent = made;
         page = adapt.on && req.method === 'GET' && out.status === 200 && !!pageKind(out);
       }
-      if (!issuer && !leaks.length && path !== '/v1/auth/guest' && firewall.blocks({ sid, label: host.label, techniques: alarming(), ts: started })) {
+      if (!operator && !issuer && !leaks.length && path !== '/v1/auth/guest' && firewall.blocks({ sid, label: host.label, techniques: alarming(), ts: started })) {
         out = { ...blockPage(requestId), server: true }; blocked = true; page = false; fresh = null; puzzle = null; bait = null;
         reveals.length = 0;
       }
@@ -252,9 +268,12 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     const body = Buffer.from(quiet ? out.body.replace('<head>', '<head><meta name="robots" content="noindex,nofollow">') : out.body);
     // What lies on disk has a version, and whoever has it already is told so.
     const still = out.status === 200 && STATIC.test(path) && !out.server;
-    const tag = still && `"${world.hex(16, 'etag', body.toString('latin1'))}"`, since = Date.parse(req.headers['if-modified-since'] || '');
+    // The version is the content itself. There is no date of a last change that stays true
+    // across a deploy, so none is sent and If-Modified-Since is not honoured: a date fixed
+    // at the epoch would tell a returning visitor that a changed file is the old one.
+    const tag = still && `"${world.hex(16, 'etag', body.toString('latin1'))}"`;
     // Only a read can be answered with "you have it already": a POST always gets its answer.
-    const unchanged = still && (req.method === 'GET' || req.method === 'HEAD') && (req.headers['if-none-match'] ? req.headers['if-none-match'].split(/\s*,\s*/).some((t) => t === tag || t === `W/${tag}` || t === '*') : since >= world.epoch);
+    const unchanged = still && (req.method === 'GET' || req.method === 'HEAD') && !!req.headers['if-none-match'] && req.headers['if-none-match'].split(/\s*,\s*/).some((t) => t === tag || t === `W/${tag}` || t === '*');
     // Only an answer to HEAD, a 204 and a 304 go without their body.
     const carried = req.method !== 'HEAD' && out.status !== 204 && !unchanged;
     let delivered = false;
@@ -271,7 +290,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
         ...(set ? { 'Set-Cookie': set } : {}), ...cors,
         ...own?.headers(host.label, requestId),
         ...(own && !indexable && (html || !v) && !quiet ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}),
-        ...(still ? { 'Cache-Control': 'public, max-age=86400', ETag: tag, 'Last-Modified': new Date(world.epoch).toUTCString() } : {}),
+        ...(still ? { 'Cache-Control': 'public, max-age=86400', ETag: tag } : {}),
         ...(unchanged ? {} : { 'Content-Type': out.type, ...(out.status === 204 ? {} : { 'Content-Length': body.length }) }), ...out.headers,
         ...(tooBig ? { Connection: 'close' } : {}),
       });
@@ -283,32 +302,38 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     // asked for. A canary and a bait revision say what the visitor was given, so they are
     // kept only for a body that went out. One kept for a HEAD would name a page as the
     // source of a value the visitor never saw.
-    if (delivered && lent) handOut(lent, leaks, sid, host.label, path);
+    if (out.skip) return;
+    // Whoever is far too fast is counted, not written down line by line. Such an answer
+    // is the web server's and handed out nothing.
+    const bucket = buckets.get(key), { ts: quietSince = 0, n = 0 } = bucket?.quiet ?? {};
+    if (!free && n >= 20 && started - quietSince < 60000) { missed(bucket, { sid, ip: key, ua: held(req.headers['user-agent']), method: req.method, host: host ? host.label : null, path: held(path), status: 429, bytes: 0, auth: false, delivered, ...(operator ? { operator } : {}) }); return; }
+    if (!free) bucket.quiet = { ts: started - quietSince < 60000 ? quietSince : started, n: started - quietSince < 60000 ? n + 1 : 1 };
+    const shownPath = clean(path, 300);
+    // Our own checks hand out nothing that a later visitor could be tied to.
+    if (delivered && lent && !operator) handOut(lent, leaks, sid, host.label, shownPath, started);
     if (!delivered) bait = null;
     // What is written down is what went out: a 304 is a 304 of no bytes.
     const status = unchanged ? 304 : out.status, bytes = req.method === 'HEAD' || unchanged ? 0 : body.length;
-    if (out.skip) return;
-    // Whoever is far too fast is counted, not written down line by line.
-    const bucket = buckets.get(key), { ts: told = 0, n = 0 } = bucket?.quiet ?? {};
-    if (!free && n >= 20 && started - told < 60000) { missed(bucket, { sid, ip: key, ua, method: req.method, host: host ? host.label : null, path: path.slice(0, 300), status: 429, bytes: 0, auth: false }); return; }
-    if (!free) bucket.quiet = { ts: started - told < 60000 ? told : started, n: started - told < 60000 ? n + 1 : 1 };
     const more = bucket?.more || 0;
-    if (more) { bucket.more = 0; untold.delete(bucket); }
+    if (more) { bucket.more = 0; if (!bucket.shed) untold.delete(bucket); }
     // Of the query only the names are kept, and a record number to notice id walking.
     const params = [...new Set(url.searchParams.keys())].filter((k) => /^[\w.[\]-]{1,30}$/.test(k)).slice(0, 8);
     const id = [...url.searchParams].find(([k, v]) => /id$/i.test(k) && /^\d{1,9}$/.test(v))?.[1];
-    const { fp, trace } = tracesOf({ raw: req.rawHeaders, headers: req.headers, httpVersion: req.httpVersion, query: url.search, body: sent, base: world.base, trustProxy: cfg.trustProxy });
+    const { fp, trace: found } = tracesOf({ raw: req.rawHeaders, headers: req.headers, httpVersion: req.httpVersion, query: url.search, body: sent, base: world.base, trustProxy: cfg.trustProxy });
+    const { trace, said: words } = tidyTraces(found, said, censor);
     const ev = {
-      rid: requestId, fp, ...(trace ? { trace } : {}), ...(said ? { said } : {}),
-      ts: started, sid, ip: key, ua, method: req.method,
-      host: host ? host.label : null, ...(host && (!host.entry || host.opened) ? { theme: world.theme(host.label) } : {}), path: path.slice(0, 300), status, bytes,
+      rid: requestId, fp, ...(trace ? { trace } : {}), ...(words ? { said: words } : {}),
+      ts: started, sid, ip: key, ua: clean(req.headers['user-agent'], 200), method: req.method,
+      host: host ? host.label : null, ...(host && (!host.entry || host.opened) ? { theme: world.theme(host.label) } : {}), path: shownPath, status, bytes, delivered,
+      ...(operator ? { operator } : {}),
       auth: !!issuer, ...(more ? { more } : {}), ...(issuer ? { issuer } : {}), ...(reveals.length ? { reveals } : {}), ...(leaks.length ? { leaks } : {}),
       ...(canary ? { canary_from: canary.from, canary_path: canary.path, canary_action: canary.action, ...(canary.valid ? { canary_valid: true } : {}) } : {}),
       ...(techniques.length ? { techniques } : {}), ...(params.length ? { params } : {}), ...(id ? { id: Number(id) } : {}),
-      ...(host ? {} : { name: String(req.headers.host || '').slice(0, 80) }),
+      ...(host ? {} : { name: clean(req.headers.host, 80) }),
       ...(bare ? { bare } : {}), ...(session && session !== sid ? { cookie: session } : {}), ...(stray.length ? { stray } : {}), ...(cors ? { cors: true } : {}), ...(host?.opened ? { role: host.role } : {}), ...(fresh ? { fresh } : {}), ...(blocked ? { blocked } : {}), ...(page ? { page } : {}), ...(puzzle ? { puzzle } : {}), ...(bait ? { bait_file: bait.file, bait_rev: bait.rev } : {}),
     };
     telemetry.record(ev);
+    if (operator) return;
     adapt.observe(ev);
     if (capture?.dir && free) {
       const { socket } = req, login = path === '/login', headers = [];
@@ -335,8 +360,14 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     // Nobody gets more than a share of the places.
     const full = active >= cfg.maxActive ? 503 : at >= Math.max(4, cfg.maxActive / 5) ? 429 : 0;
     if (full) {
-      if (!cfg.allow.has(address(req))) missed(bucketOf(from, Date.now()), { sid: world.hex(8, 'sid', from), ip: from, ua: String(req.headers['user-agent'] || '').slice(0, 200), method: req.method, host: byAddress(req.headers.host) ? 'www' : world.resolve(req.headers.host)?.label ?? null, path: req.url.split('?')[0].slice(0, 300), status: 429, bytes: 0, auth: false });
-      const { type, body, says } = page(full); res.writeHead(full, says ?? STATUS_CODES[full], { Server: 'nginx', 'Retry-After': '5', Connection: 'close', ...(body ? { 'Content-Type': type } : {}) }).end(body); req.resume(); return;
+      const ip = address(req), { type, body, says } = page(full);
+      res.writeHead(full, says ?? STATUS_CODES[full], { Server: 'nginx', 'Retry-After': '5', Connection: 'close', ...(body ? { 'Content-Type': type } : {}) }).end(body); req.resume();
+      // What is written down is the status that was sent: 429 for one client's share, 503
+      // for a full server. Path and user agent are censored when the line is written.
+      let target = req.url.split('?')[0].slice(0, 1024);
+      try { target = decodeURIComponent(target); } catch { /* keep the raw form */ }
+      if (!cfg.allow.has(ip)) missed(bucketOf(from, Date.now()), { sid: world.hex(8, 'sid', from), ip: from, ua: held(req.headers['user-agent']), method: req.method, host: byAddress(req.headers.host) ? 'www' : world.resolve(req.headers.host)?.label ?? null, path: held(target), status: full, bytes: 0, auth: false, delivered: req.method !== 'HEAD' && !!body, ...(isOperator(ip) ? { operator: true } : {}) });
+      return;
     }
     active++; busy.set(from, at + 1);
     req.socket.trapCount = (req.socket.trapCount || 0) + 1;

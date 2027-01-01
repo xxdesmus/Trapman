@@ -13,9 +13,13 @@ test('the tokens are turned into money, and pauses do not count as time', () => 
   assert.deepEqual(figures(), [[0, 0], 0]);
   for (const ts of [0, 2 * MIN, 12 * MIN, 60 * MIN, 61 * MIN]) ev('1', ts);
   assert.deepEqual(figures(), [[0, 0], 0], 'without a bait there is no figure');
+  // A token that opened the host without proof it was handed to this visitor is no bait taken.
   ev('1', 62 * MIN, { auth: true, issuer: '1'.repeat(8) });
+  assert.deepEqual(figures(), [[0, 0], 0]);
+  ev('1', 62 * MIN, { auth: true, issuer: '1'.repeat(8), canary_action: 'used', canary_valid: true });
   ev('1', 61.5 * MIN); // written late
-  // Six steps: 15,000 tokens for the first, and 5,400 more for each one that follows.
+  // Six steps: 15,000 tokens for the first, and 5,400 more for each one that follows. The two
+  // requests of 62 minutes are one step.
   const { totals, sessions } = t.overview();
   assert.equal(totals.tokens, 6 * 15000 + 15 * 5400);
   // Cheap from the lower end of the range, expensive from the upper end.

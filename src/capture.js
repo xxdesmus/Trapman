@@ -1,5 +1,4 @@
-import { mkdir, open, readdir, stat } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { lstat, mkdir, open, readdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { makeCookie } from './cookie.js';
 import { unescaped } from './traces.js';
@@ -22,17 +21,41 @@ export async function endLine(file) {
 
 // The full record of each request, for analysis later. One file a day, joined
 // with events.jsonl by `rid`. The answers are not in it: they can be computed
-// again from the secret. Nothing is ever deleted; at the size limit it stops.
+// again from the secret. With `days` set, a day file older than that is deleted, at
+// the start and when a new day begins; without it nothing is ever deleted. At the
+// size limit it stops until old days make room.
+const DAY_FILE = /^\d{4}-\d{2}-\d{2}\.jsonl$/, DAY = 86400000;
 export class Capture {
-  constructor({ dir, maxBytes }) {
-    this.dir = dir; this.maxBytes = maxBytes;
+  constructor({ dir, maxBytes, days = 0, now = Date.now }) {
+    this.dir = dir; this.maxBytes = maxBytes; this.days = days; this.now = now;
     this.bytes = 0; this.full = false; this.error = null; this.queue = []; this.waiting = 0; this.dropped = 0; this.writing = null;
-    this.partial = new Set();
+    this.partial = new Set(); this.removed = 0; this.today = null; this.sweep = false;
+  }
+  // Only what this class writes is deleted: a regular file named after a day, directly
+  // in its own directory, whole days before the cut. Nothing else there is touched, and
+  // a symbolic link is not followed. At most a year of files goes in one sweep.
+  async prune() {
+    if (!this.days || !this.dir) return;
+    const cut = new Date(this.now() - this.days * DAY).toISOString().slice(0, 10);
+    const waiting = new Set(this.queue.map(([day]) => day));
+    const old = (await readdir(this.dir, { withFileTypes: true })).filter((f) => f.isFile() && DAY_FILE.test(f.name) && f.name.slice(0, 10) < cut && !waiting.has(f.name.slice(0, 10))).slice(0, 366);
+    for (const f of old) {
+      const file = join(this.dir, f.name);
+      try {
+        const { size } = await lstat(file);
+        await unlink(file);
+        this.bytes = Math.max(0, this.bytes - size); this.removed++;
+        this.partial.delete(f.name.slice(0, 10));
+      } catch (e) { if (e.code !== 'ENOENT') this.error = e.code || String(e); }
+    }
+    if (old.length && this.bytes + this.waiting < this.maxBytes) this.full = false;
   }
   async load(about) {
     if (!this.dir) return;
     try {
       await mkdir(this.dir, { recursive: true, mode: 0o700 });
+      await this.prune();
+      this.today = new Date(this.now()).toISOString().slice(0, 10);
       const files = (await readdir(this.dir)).filter((f) => f.endsWith('.jsonl')).sort();
       for (const f of files) this.bytes += (await stat(join(this.dir, f))).size;
       // Only the latest file is written to again, and the repair also needs space.
@@ -43,23 +66,31 @@ export class Capture {
         this.partial.delete(day);
       }
     } catch (e) { this.error = e.code || String(e); }
-    this.record({ ts: Date.now(), start: about });
+    this.record({ ts: this.now(), start: about });
   }
-  state() { return this.dir ? { bytes: this.bytes, max: this.maxBytes, full: this.full, dropped: this.dropped, error: this.error } : null; }
+  state() { return this.dir ? { bytes: this.bytes, max: this.maxBytes, full: this.full, dropped: this.dropped, error: this.error, days: this.days, removed: this.removed } : null; }
   record(entry) {
     if (!this.dir) return;
+    const day = new Date(entry.ts).toISOString().slice(0, 10);
+    // A new day: the oldest one may now be due, and its space is free again.
+    if (this.days && this.today !== null && day > this.today) { this.today = day; this.sweep = true; this.writing ??= this.drain(); }
     const line = `${JSON.stringify(entry)}\n`, size = Buffer.byteLength(line);
     // Reserve a newline for each file that ended with a partial record.
     if (this.bytes + this.waiting + this.partial.size + size > this.maxBytes) { this.full = true; return; }
     // What the disk cannot take in time is counted and let go.
     if (this.waiting + size > PENDING) { this.dropped++; return; }
     this.waiting += size;
-    this.queue.push([new Date(entry.ts).toISOString().slice(0, 10), line]);
+    this.queue.push([day, line]);
     this.writing ??= this.drain();
   }
   async drain() {
     await null;
-    while (this.queue.length) {
+    while (this.queue.length || this.sweep) {
+      if (this.sweep) {
+        this.sweep = false;
+        try { await this.prune(); } catch (e) { this.error = e.code || String(e); }
+        continue;
+      }
       const days = new Map();
       for (const [day, line] of this.queue.splice(0)) days.set(day, (days.get(day) || '') + line);
       let error = null;
@@ -480,14 +511,38 @@ export function makeCensor(world) {
     // Honest crawlers say here whom to write to.
     return text(value, false, name === 'user-agent' || name === 'from');
   };
+  // A login carries whatever somebody typed into it, often what was stolen from others.
+  // Of its fields only the names are kept, each value as a keyed mark, and of a mailbox
+  // the part behind the @. A body that is neither a form nor an object is one mark.
+  const field = (v, at = '@') => { const m = /^([^@\s]{1,64})@((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})$/i.exec(v); return m ? `${mark(m[1].toLowerCase())}${at}${m[2].toLowerCase()}` : hide(v); };
+  const loginForm = (s) => {
+    const t = s.trim();
+    if (t.startsWith('{')) {
+      let o = null;
+      try { o = JSON.parse(t); } catch { /* not an object */ }
+      if (o && typeof o === 'object' && !Array.isArray(o)) {
+        return JSON.stringify(Object.fromEntries(Object.entries(o).slice(0, 20).map(([k, v]) => [k.slice(0, 60), typeof v === 'string' ? field(v) : typeof v === 'number' ? hide(String(v)) : v === null || typeof v === 'boolean' ? v : `[${Array.isArray(v) ? 'array' : 'object'}]`])));
+      }
+    }
+    if (/^[^=&\s]{1,60}=/.test(t)) {
+      return t.split('&').slice(0, 20).map((p) => {
+        const i = p.indexOf('='), k = (i < 0 ? p : p.slice(0, i)).slice(0, 60), v = i < 0 ? '' : unescaped(p.slice(i + 1));
+        return i < 0 ? k : `${k}=${v ? field(v, '%40') : ''}`;
+      }).join('&');
+    }
+    return t ? mark(t) : '';
+  };
   return {
-    text, header,
+    text, header, mark,
     // Input that was no request, yet may have headers in it.
     raw: (s) => text(String(s).replace(/^([\w-]{1,60})(:[ \t]{0,9})([^\r\n]+)/gm, (_, k, gap, v) => k + gap + header(k.toLowerCase(), v))),
-    body(raw, login) {
+    body(raw, isLogin) {
+      const utf8 = Buffer.from(raw, 'latin1').toString('utf8');
+      if (isLogin) return { size: raw.length, text: loginForm(utf8).slice(0, KEEP) };
       // Control characters would take six times their place in the file.
-      const clean = text(Buffer.from(raw, 'latin1').toString('utf8'), login).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '?');
-      return { size: raw.length, sha256: createHash('sha256').update(raw, 'latin1').digest('hex'), text: clean.slice(0, KEEP), ...(clean.length > KEEP ? { cut: true } : {}) };
+      const clean = text(utf8).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '?');
+      // Keyed, as the marks are: a plain hash of a short body could be guessed back.
+      return { size: raw.length, digest: world.hex(16, 'body', raw), text: clean.slice(0, KEEP), ...(clean.length > KEEP ? { cut: true } : {}) };
     },
   };
 }

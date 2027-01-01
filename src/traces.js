@@ -44,6 +44,35 @@ export function tracesOf({ raw, headers, httpVersion, query, body, base, trustPr
   return { fp: createHash('sha256').update(`${httpVersion}|${names.join('|')}`).digest('hex').slice(0, 8), ...(Object.keys(trace).length ? { trace } : {}) };
 }
 
+// Of an address a visitor claims to forward for, only its network is kept: whether it
+// is private, and where it lies, says as much as the host itself would.
+function network(ip) {
+  if (isIP(ip) === 4) return ip.replace(/\.\d+$/, '.0/24');
+  const [head, tail] = ip.toLowerCase().split('%')[0].split('::');
+  const a = head ? head.split(':') : [], b = tail ? tail.split(':') : [];
+  const full = tail === undefined ? a : [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b];
+  return `${full.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/48`;
+}
+
+// What is written down of the traces and the answers of a form, before anything keeps
+// them: enough to tell kinds of visitors apart and to see one come back, not who sent it.
+// A mailbox of a header keeps its domain. Every answer of the form becomes a keyed mark
+// as a whole: free text names people and places that no censor knows. The mark still
+// shows that a field was filled in, and the same answer twice.
+export function tidyTraces(trace, said, censor) {
+  const out = {};
+  // The same mark as the full record gives the part in front of the @.
+  const mailbox = (v) => { const m = /^([^@\s]{1,64})@([\w.-]{3,80})$/.exec(v); return m ? `${censor.mark(m[1].toLowerCase())}@${m[2].toLowerCase()}` : censor.mark(v); };
+  if (trace) {
+    const t = { ...trace };
+    if (t.via) t.via = [...new Set(t.via.map(network))];
+    if (t.mail) t.mail = mailbox(t.mail);
+    out.trace = t;
+  }
+  if (said) out.said = Object.fromEntries(Object.entries(said).map(([k, v]) => [k, censor.mark(v)]));
+  return out;
+}
+
 // The answers of a visitor that filled in the request for access.
 export function readForm(body, type = '') {
   let v = {};

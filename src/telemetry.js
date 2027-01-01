@@ -1,7 +1,11 @@
-import { appendFile, chmod, mkdir, open, stat } from 'node:fs/promises';
+import { appendFile, chmod, mkdir, open, readFile, rm, stat } from 'node:fs/promises';
 import { createReadStream, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
+import { ACTIVE, CHECKPOINT, NEXT, PRUNED, fingerprint, header, headerOf, readAck, rotate, sealedName, sealedSegments, writeDurable } from './logfiles.js';
 import { Knowledge, baitSource, shapeOf, similar } from './learn.js';
 import { flawOf } from './flaws.js';
 import { PUZZLES, SOLVED_BY_USE } from './puzzles.js';
@@ -50,7 +54,7 @@ class Stats {
         for (const h of hosts.values()) this.paths -= h.paths?.size ?? 0;
         this.sessions.delete(old);
       }
-      s = { sid, ip, first: ts, last: ts, requests: 0, notFound: 0, limited: 0, blocked: 0, bytes: 0, turns: 0, turned: 0, depth: 0, taken: 0, hosts: new Map(), agents: new Set(), tools: new Map(), traits: new Set(), techniques: new Map(), walk: 0, lastId: null, themes: new Set(), flaws: new Set(), puzzles: new Set(), marks: new Set(), traces: new Map(), prints: new Map(), hours: Array(24).fill(0), busy: 0, theme: null, switches: 0, thinks: 0, quick: 0, origin: this.origins.lookup(ip), links: new Set(), recent: [] };
+      s = { sid, ip, first: ts, last: ts, requests: 0, notFound: 0, limited: 0, shed: 0, opened: 0, blocked: 0, bytes: 0, turns: 0, turned: 0, depth: 0, taken: 0, hosts: new Map(), agents: new Set(), tools: new Map(), traits: new Set(), techniques: new Map(), walk: 0, lastId: null, themes: new Set(), flaws: new Set(), puzzles: new Set(), marks: new Set(), traces: new Map(), prints: new Map(), hours: Array(24).fill(0), busy: 0, theme: null, switches: 0, thinks: 0, quick: 0, origin: this.origins.lookup(ip), links: new Set(), recent: [] };
     } else this.sessions.delete(sid); // re-insert: the map stays ordered by last use
     this.sessions.set(sid, s);
     return s;
@@ -64,7 +68,10 @@ class Stats {
       if (gap >= THINK_MIN && gap <= THINK_MAX) s.thinks++; else if (gap < THINK_MIN) s.quick++;
     }
     s.first = Math.min(s.first, ev.ts);
-    s.last = Math.max(s.last, ev.ts); s.requests += 1 + (ev.more || 0); s.limited += ev.more || 0; s.bytes += ev.bytes;
+    // A folded record says how many more came: turned away by the rate limit, or, with a 503,
+    // shed because the whole maze was busy.
+    s.last = Math.max(s.last, ev.ts); s.requests += 1 + (ev.more || 0); s.bytes += ev.bytes || 0;
+    if (ev.status === 503) s.shed += 1 + (ev.more || 0); else s.limited += ev.more || 0;
     const tool = toolOf(ev.ua);
     s.tools.set(tool, (s.tools.get(tool) || 0) + 1);
     if (ev.ua && s.agents.size < MAX_AGENTS) s.agents.add(ev.ua);
@@ -93,13 +100,18 @@ class Stats {
         h.requests++; h.last = Math.max(h.last || 0, ev.ts);
         this.page(h, ev);
         if (ev.theme) this.hunt(s, h, ev);
-        if (ev.auth && !h.auth) { h.auth = true; h.used = ev.ts; if (ev.host !== 'api') s.taken++; }
+        // A token opened the host: that may be one the visitor found, one that travelled from
+        // another one, or one whose handover was forgotten in a restart. Only a token shown to this
+        // very session, used on its own host, proves the bait was taken.
+        if (ev.auth && !h.auth) { h.auth = true; h.used = ev.ts; if (ev.host !== 'api') s.opened++; }
+        if (ev.canary_action === 'used' && !h.proved && ev.host !== 'api') { h.proved = ev.ts; s.taken++; }
         if (ev.auth) this.baitUsed(ev);
         if (h.depth > s.depth) s.depth = h.depth;
         for (const label of ev.reveals || []) {
           const next = this.host(s, label, label.includes('-') ? h.depth + 1 : 0, ev.host);
           if (next && next.from !== ev.host && label !== ev.host && !(next.ways?.size >= MAX_WAYS)) (next.ways ??= new Set()).add(ev.host);
-          if (next && !next.leak && ev.leaks?.includes(label)) {
+          // Offered is not given: a HEAD, a 204 or a 304 carried no body that showed it.
+          if (next && !next.leak && ev.delivered !== false && ev.method !== 'HEAD' && ev.leaks?.includes(label)) {
             next.leak = { source: label === ev.fresh ? 'Fresh lead' : baitSource(ev.role || ev.host.split('-')[0], ev.path), ts: ev.ts, used: false };
             this.knowledge.leak(next.leak.source).shown++;
           }
@@ -203,7 +215,7 @@ class Stats {
   summary(s) {
     let visited = s.gone || 0;
     for (const h of s.hosts.values()) if (h.requests) visited++;
-    return { sid: s.sid, ip: s.ip, first: s.first, last: s.last, busy: s.busy, requests: s.requests, notFound: s.notFound, limited: s.limited, blocked: s.blocked, bytes: s.bytes, depth: s.depth, taken: s.taken, visited, revealed: s.hosts.size + (s.gone || 0), tokens: Stats.tokens(s), agents: [...s.agents], links: [...s.links], origin: s.origin, theme: s.theme, switches: s.switches, verdict: diagnose(s).verdict };
+    return { sid: s.sid, ip: s.ip, first: s.first, last: s.last, busy: s.busy, requests: s.requests, notFound: s.notFound, limited: s.limited, shed: s.shed, blocked: s.blocked, bytes: s.bytes, depth: s.depth, taken: s.taken, opened: s.opened, visited, revealed: s.hosts.size + (s.gone || 0), tokens: Stats.tokens(s), agents: [...s.agents], links: [...s.links], origin: s.origin, theme: s.theme, switches: s.switches, verdict: diagnose(s).verdict };
   }
   // A hunt is a run of hosts with one theme. Moving to a host with another theme
   // for the first time is a switch; going back to an old host is not.
@@ -295,17 +307,17 @@ class Stats {
     const hosts = new Map(), { depths } = Stats.ways(known);
     for (const s of group) for (const [label, h] of s.hosts) {
       const e = hosts.get(label);
-      if (!e) hosts.set(label, { depth: depths.get(label) ?? h.depth, visited: h.requests > 0, auth: h.auth });
-      else { e.visited ||= h.requests > 0; e.auth ||= h.auth; }
+      if (!e) hosts.set(label, { depth: depths.get(label) ?? h.depth, visited: h.requests > 0, auth: h.auth, proved: !!h.proved });
+      else { e.visited ||= h.requests > 0; e.auth ||= h.auth; e.proved ||= !!h.proved; }
     }
     const sum = (k) => group.reduce((n, s) => n + s[k], 0), most = (k) => Math.max(...group.map((s) => s[k]));
     const seen = [...hosts].filter(([, h]) => h.visited), busiest = group.reduce((a, s) => (s.requests > a.requests ? s : a)), latest = group.reduce((a, s) => (s.last > a.last ? s : a));
     const verdicts = group.map((s) => diagnose(s).verdict);
     return {
       sids: [...group].sort((a, b) => a.first - b.first).map((s) => s.sid), first: Math.min(...group.map((s) => s.first)), last: latest.last,
-      requests: sum('requests'), notFound: sum('notFound'), limited: sum('limited'), blocked: sum('blocked'), bytes: sum('bytes'),
+      requests: sum('requests'), notFound: sum('notFound'), limited: sum('limited'), shed: sum('shed'), blocked: sum('blocked'), bytes: sum('bytes'),
       tokens: group.reduce((n, s) => n + Stats.tokens(s, group.some((o) => o.taken)), 0), depth: seen.reduce((n, [, h]) => Math.max(n, h.depth), 0),
-      taken: Math.max(most('taken'), seen.filter(([l, h]) => h.auth && l !== 'api').length), visited: seen.length, revealed: hosts.size,
+      taken: Math.max(most('taken'), seen.filter(([l, h]) => h.proved && l !== 'api').length), opened: seen.filter(([l, h]) => h.auth && l !== 'api').length, visited: seen.length, revealed: hosts.size,
       theme: latest.theme, verdict: verdicts.find((v) => v === 'Probably Artex') || verdicts.find((v) => v === 'AI agent, or somebody by hand') || verdicts[group.indexOf(busiest)],
     };
   }
@@ -432,63 +444,174 @@ class Stats {
 }
 
 const PAUSE = 60000, MAX_PAUSES = 8, MAX_RUNS = 50;
+// Bytes of lines waiting for the disk: past that a request is counted and not written down, so a
+// slow or stuck disk cannot fill the memory. One write takes at most BATCH bytes of them.
+const PENDING = 16 * 1024 * 1024, BATCH = 1024 * 1024;
+// Decisions of adapt kept for a checkpoint, starts remembered, how long a failed seal waits,
+// and the share of the limit that pruning brings the log down to.
+const MAX_DECISIONS = 20000, MAX_STARTUPS = 8, RETRY = 60000, PRUNE_TO = 0.8, FORMAT = 1;
+
+// The code that makes the numbers. A checkpoint that other code made is not used: the log is read again.
+const CODE = ['telemetry.js', 'learn.js', 'flaws.js', 'traces.js', 'puzzles.js', 'dossiers.js', 'diagnosis.js'];
+let code = null;
+const codeHash = () => (code ??= (async () => {
+  const hash = createHash('sha256');
+  for (const f of CODE) hash.update(await readFile(new URL(`./${f}`, import.meta.url)));
+  return hash.digest('hex');
+})());
+// What of a Stats is saved, and the way back from it.
+const plain = (s) => ({ paths: s.paths, held: s.held, lately: s.lately, notes: s.notes, found: s.found, sessions: s.sessions, callbacks: s.callbacks, knowledge: s.knowledge });
+function revive(data, origins, all = null) {
+  const s = Object.assign(new Stats(origins, all), data);
+  Object.setPrototypeOf(s.knowledge, Knowledge.prototype);
+  return s;
+}
+const gone = (e) => { if (e.code === 'ENOENT') return null; throw e; };
 
 // One JSON line per request, and one for each run that is started. The log is
-// only ever added to; the numbers are rebuilt from it at start. A request
-// belongs to the run whose start is the latest one before it.
+// only ever added to; the numbers are rebuilt from it at start, or from a checkpoint and
+// what came after it. A request belongs to the run whose start is the latest one before it.
+//
+// With segmentBytes the log is sealed into numbered segments (see logfiles.js); with prune a
+// sealed one is deleted to stay under the limit, but only once the collector has acknowledged
+// it, a saved checkpoint holds its numbers and it holds no run and no decision of adapt.
 export class Telemetry {
-  constructor({ dir, maxLogBytes, origins, restore = null }) {
-    this.origins = origins; this.restore = restore;
+  constructor({ dir, maxLogBytes, origins, restore = null, operator = null, segmentBytes = 0, prune = false, checkpointMs = 0, checkpointOff = null, pending = PENDING }) {
+    this.origins = origins; this.restore = restore; this.operator = operator;
     this.dir = dir; this.maxLogBytes = maxLogBytes;
-    this.file = dir && join(dir, 'events.jsonl');
+    this.file = dir && join(dir, ACTIVE);
+    this.segmentBytes = segmentBytes; this.prune = prune; this.checkpointMs = checkpointMs; this.pending = pending;
+    this.checkpointOff = checkpointOff ?? (checkpointMs ? null : 'off');
     this.logBytes = 0; this.logFull = false; this.logError = null;
     this.torn = false; this.gaps = false; // half a line at the end; requests that are not in the log
-    this.queue = []; this.writing = null; this.missed = null; this.latest = 0;
+    this.queue = []; this.sizes = []; this.queued = 0; this.inflight = 0; this.dropped = 0; this.failures = 0; this.markWrites = 0; this.waiters = [];
+    this.writing = null; this.missed = null; this.latest = 0;
     this.hold = false; // a run is waiting for its turn to write
+    // The active segment, those sealed before it, and what they hold.
+    this.seq = 0; this.gen = null; this.sealed = []; this.sealedBytes = 0; this.activeBytes = 0;
+    this.pinned = new Set(); this.decisions = []; this.decisionsFull = false; this.startups = []; this.startup = null;
+    this.pruned = { segments: 0, bytes: 0, through: null }; this.holes = []; this.partial = false; this.acked = null;
+    this.segmentNote = null; this.sealError = null; this.sealAfter = 0; this.reclaiming = false;
+    this.saved = null; this.checkpointError = null; this.checkpointing = null; this.upTo = null; this.restored = null; this.timer = null;
     this.reset([]);
   }
   reset(marks) {
     this.all = new Stats(this.origins);
     this.pauses = [];
+    this.operatorRequests = 0;
     this.runs = [{ id: 'first', name: 'Run 1', from: 0 }, ...marks].sort((a, b) => a.from - b.from).map((m) => ({ ...m, stats: new Stats(this.origins, this.all) }));
+  }
+  blank(marks) {
+    const next = new Telemetry({ dir: null, maxLogBytes: 0, origins: this.origins, operator: this.operator });
+    next.reset(marks);
+    return next;
   }
   get sessions() { return this.all.sessions; }
   get knowledge() { return this.all.knowledge; }
 
-  async *lines(end) {
-    if (end < 1) return;
-    for await (const line of createInterface({ input: createReadStream(this.file, { end: end - 1 }) })) {
-      try { const ev = JSON.parse(line); if (ev) yield ev; } catch { /* a line cut off by a crash */ }
+  // The lines of the given pieces of segments, in order. `at` says which segment is being read.
+  async *lines(parts) {
+    for (const part of parts) {
+      this.at = part;
+      if (part.end <= part.start) continue;
+      for await (const line of createInterface({ input: createReadStream(part.file, { start: part.start, end: part.end - 1 }), crlfDelay: Infinity })) {
+        try { const ev = JSON.parse(line); if (ev) yield ev; } catch { /* a line cut off by a crash */ }
+      }
     }
+    this.at = null;
+  }
+  // Every segment as it is on the disk now, or what comes after a place in one of them.
+  parts(from = null) {
+    const all = [...this.sealed.map((s) => ({ seq: s.seq, file: s.file, start: 0, end: s.bytes })), { seq: this.seq, file: this.file, start: 0, end: this.activeBytes }];
+    if (!from) return all;
+    const i = all.findIndex((p) => p.seq === from.seq);
+    return i < 0 ? null : [{ ...all[i], start: from.offset }, ...all.slice(i + 1)];
+  }
+
+  // Finds the segments, and finishes a rotation that a crash cut in two.
+  async discover() {
+    const here = () => stat(this.file).catch(gone), sealed = await sealedSegments(this.dir);
+    let st = await here();
+    const same = st && sealed.find((s) => s.ino === st.ino && s.dev === st.dev);
+    if (same) {
+      const h = await headerOf(this.file);
+      if ((h ? h.seq : 0) === same.seq) { await writeDurable(this.file, header(same.seq + 1).line); st = await here(); }
+      else this.segmentNote = `events.jsonl is the same file as ${sealedName(same.seq)}`;
+    }
+    await rm(join(this.dir, NEXT), { force: true });
+    this.sealed = sealed.map(({ seq, file, bytes }) => ({ seq, file, bytes }));
+    this.sealedBytes = sealed.reduce((n, s) => n + s.bytes, 0);
+    const last = sealed.at(-1)?.seq, h = st?.size ? await headerOf(this.file) : null;
+    if (h) { this.seq = h.seq; this.gen = h.gen; } else if (st?.size) {
+      // The log from before segments. One without a header after sealed ones is not.
+      this.seq = last === undefined ? 0 : last + 1;
+      if (last !== undefined) this.segmentNote = 'events.jsonl has no segment header';
+    } else if (last !== undefined || this.segmentBytes) {
+      const next = header((last ?? 0) + 1);
+      await writeDurable(this.file, next.line);
+      this.seq = (last ?? 0) + 1; this.gen = next.gen;
+    }
+    if (sealed.some((s) => s.seq >= this.seq)) this.segmentNote = 'Sealed segments have numbers that are not below the active one';
+    const have = new Set(sealed.map((s) => s.seq));
+    this.holes = [];
+    for (let seq = sealed[0]?.seq ?? this.seq; seq < this.seq && this.holes.length < 20; seq++) if (!have.has(seq)) this.holes.push(seq);
+    const pruned = await readFile(join(this.dir, PRUNED), 'utf8').then(JSON.parse, () => null);
+    if (Number.isSafeInteger(pruned?.segments) && Number.isSafeInteger(pruned?.bytes)) this.pruned = { segments: pruned.segments, bytes: pruned.bytes, through: Number.isSafeInteger(pruned.through) ? pruned.through : null };
+    const lowest = sealed[0]?.seq ?? this.seq, before = lowest > 1 && (this.pruned.through ?? -1) < lowest - 1;
+    if (before) this.segmentNote = `Segments before ${lowest} are missing`;
+    this.partial = this.pruned.segments > 0 || this.holes.length > 0 || before;
   }
   async load() {
     if (!this.dir) return;
     await mkdir(this.dir, { recursive: true });
-    if (!existsSync(this.file)) return;
-    // It holds addresses of visitors: a log from an older version becomes private too.
-    await chmod(this.file, 0o600).catch(() => {});
-    await endLine(this.file).catch((e) => { this.logError = e.code || String(e); this.torn = true; });
-    this.logBytes = (await stat(this.file)).size;
+    await this.discover();
+    if (existsSync(this.file)) {
+      // It holds addresses of visitors: a log from an older version becomes private too.
+      await chmod(this.file, 0o600).catch(() => {});
+      await endLine(this.file).catch((e) => { this.logError = e.code || String(e); this.torn = true; });
+      this.activeBytes = (await stat(this.file)).size;
+    }
+    this.logBytes = this.sealedBytes + this.activeBytes;
     if (this.logBytes >= this.maxLogBytes) this.logFull = true;
-    await this.replay(this.logBytes, this.restore);
+    if (this.logBytes) await this.replay(this.restore);
+    if (this.checkpointOff || !(this.checkpointMs > 0)) return;
+    this.timer = setInterval(() => this.tick(), this.checkpointMs);
+    this.timer.unref?.();
+    // A log that was read whole is saved at once, so the next start is short.
+    if (this.restored === 'log') this.tick();
   }
-  async replay(end, also = null) {
+  async replay(also = null) {
     // Requests go on arriving while the file is read: they are added after it.
     this.missed = [];
     try {
-      this.useReplay(await this.readLog(end, also));
+      let next = null;
+      const ck = this.checkpointOff ? null : await this.readCheckpoint();
+      if (ck) {
+        for (const ev of ck.base.decisions) also?.(ev);
+        next = await this.readLog(ck.parts, also, null, ck.base);
+        if (next) { this.restored = 'checkpoint'; this.partial = ck.partial || this.holes.some((s) => s > ck.seq); } else this.checkpointError = 'Checkpoint not used: a run in the past was started after it';
+      }
+      if (!next) { next = await this.readLog(this.parts(), also); this.restored = 'log'; }
+      this.useReplay(next);
     } finally { this.missed = null; }
   }
   // One pass over the log: a run found on the way only begins where nothing was counted yet, so it is
   // added as it comes. Only one that starts before a request already counted splits what was counted,
-  // and then the numbers are read once more with every run known.
-  async readLog(end, also, mark = null) {
-    const marks = [], next = new Telemetry({ dir: null, maxLogBytes: 0, origins: this.origins });
-    next.reset(mark ? [mark] : []);
+  // and then the numbers are read once more with every run known. After a checkpoint (base) that
+  // cannot be done: null says the whole log has to be read.
+  async readLog(parts, also, mark = null, base = null) {
+    const marks = [], next = base ?? this.blank(mark ? [mark] : []);
     let split = false;
-    for await (const ev of this.lines(end)) {
-      also?.(ev);
+    for await (const ev of this.lines(parts)) {
+      // What the operator does is in the log, but it teaches adapt nothing.
+      if (!this.isOperator(ev)) also?.(ev);
+      if (ev.adapt) {
+        if (next.decisions.length < MAX_DECISIONS) next.decisions.push(ev); else next.decisionsFull = true;
+        if (this.at) next.pinned.add(this.at.seq);
+      }
+      if (ev.startup) next.noteStartup(ev);
       if (ev.run) {
+        if (this.at) next.pinned.add(this.at.seq);
         marks.push(ev.run);
         if (ev.run.from <= next.latest) split = true;
         else if (!split) { next.runs.push({ ...ev.run, stats: new Stats(this.origins, next.all) }); next.runs.sort((a, b) => a.from - b.from); }
@@ -496,14 +619,30 @@ export class Telemetry {
       if (ev.sid && !split) next.apply(ev);
     }
     if (!split) return next;
+    if (base) return null;
     if (mark) marks.push(mark);
     next.reset(marks); next.latest = 0;
-    for await (const ev of this.lines(end)) if (ev.sid) next.apply(ev);
+    for await (const ev of this.lines(parts)) if (ev.sid) next.apply(ev);
     return next;
   }
   useReplay(next) {
     for (const ev of this.missed) next.apply(ev);
-    ({ all: this.all, runs: this.runs, pauses: this.pauses } = next);
+    for (const seq of this.pinned) next.pinned.add(seq);
+    ({ all: this.all, runs: this.runs, pauses: this.pauses, decisions: this.decisions, decisionsFull: this.decisionsFull, pinned: this.pinned, startups: this.startups, operatorRequests: this.operatorRequests } = next);
+    this.latest = Math.max(this.latest, next.latest);
+    this.gaps ||= next.gaps;
+  }
+  noteStartup(ev) {
+    this.startups.push({ ts: ev.ts, ...ev.startup });
+    if (this.startups.length > MAX_STARTUPS) this.startups.shift();
+  }
+  // How the last start went: how long the log took, and how many requests were turned away
+  // meanwhile. They are in no other record, so this one goes into the log too.
+  started(info) {
+    const ts = Date.now(), startup = { ...info, restored: this.restored };
+    this.startup = { ts, ...startup };
+    this.noteStartup({ ts, startup });
+    if (this.file) this.append(`${JSON.stringify({ ts, startup })}\n`);
   }
 
   record(of) {
@@ -514,41 +653,183 @@ export class Telemetry {
     if (!this.append(line)) this.gaps = true;
   }
   fits(line) { return this.logBytes + Number(this.torn) + Buffer.byteLength(line) <= this.maxLogBytes; }
-  // The way into the log for everything but the mark of a run: nothing is queued past the limit.
+  // The way into the log for everything but the mark of a run: nothing is queued past the limit,
+  // nor more than `pending` bytes while the disk is slow.
   append(line) {
     if (!this.file) return true;
-    if (!this.fits(line)) { this.logFull = true; return false; }
-    this.logBytes += Buffer.byteLength(line);
-    this.queue.push(line);
+    const n = Buffer.byteLength(line);
+    if (this.logBytes + Number(this.torn) + n > this.maxLogBytes) {
+      this.logFull = true;
+      if (this.prune) this.reclaim();
+      return false;
+    }
+    if (this.queued + this.inflight + n > this.pending) { this.dropped++; return false; }
+    this.logBytes += n; this.queued += n;
+    this.queue.push(line); this.sizes.push(n);
     this.writing ??= this.drain();
     return true;
   }
   // What is in the file, and what is still on its way there.
   async measure(batch = '') {
     const size = await stat(this.file).then((s) => (s.isFile() ? s.size : 0), (e) => { if (e.code === 'ENOENT') return 0; throw e; });
-    this.logBytes = this.queue.reduce((n, line) => n + Buffer.byteLength(line), size + Buffer.byteLength(batch));
+    this.activeBytes = size;
+    this.logBytes = this.sealedBytes + size + Buffer.byteLength(batch) + this.queued;
     return size;
   }
+  wake() { for (const w of this.waiters.splice(0)) w(); }
   async drain() {
     await null;
     while (this.queue.length && !this.hold) {
-      const batch = this.queue.splice(0).join('');
+      if (this.rotateDue()) await this.seal();
+      let n = 0, size = 0;
+      while (n < this.queue.length && (!n || size + this.sizes[n] <= BATCH)) size += this.sizes[n++];
+      const batch = this.queue.splice(0, n).join('');
+      this.sizes.splice(0, n);
+      this.queued -= size; this.inflight = size;
       try {
         if (this.torn) { await endLine(this.file); await this.measure(batch); this.torn = false; }
         await appendFile(this.file, batch, { mode: 0o600 });
+        this.activeBytes += size;
         this.logError = null;
       } catch (e) {
+        this.failures++;
         this.logError = e.code || String(e);
         this.gaps = true;
+        this.inflight = 0;
         // What did not get to the disk takes no space there: the log goes on as soon as it can.
-        this.torn = await this.measure().catch(() => { this.logBytes -= Buffer.byteLength(batch); }) !== 0;
+        this.torn = await this.measure().catch(() => { this.logBytes -= size; }) !== 0;
         this.logFull = false;
       }
+      this.inflight = 0;
+      this.wake();
     }
     this.writing = null;
+    this.wake();
   }
 
+  // A segment is sealed between two writes, at the end of a whole line, and never while the log is
+  // being read back or a checkpoint waits for its place in it.
+  rotateDue() {
+    return this.segmentBytes > 0 && this.activeBytes >= this.segmentBytes && !this.torn && !this.missed && !this.starting && !this.upTo && Date.now() >= this.sealAfter;
+  }
+  async seal() {
+    let next;
+    try {
+      next = header(this.seq + 1);
+      if (!this.fits(next.line)) return;
+      const file = await rotate(this.dir, this.seq, next.line), n = Buffer.byteLength(next.line);
+      this.sealed.push({ seq: this.seq, file, bytes: this.activeBytes });
+      this.sealedBytes += this.activeBytes; this.logBytes += n;
+      this.seq += 1; this.gen = next.gen; this.activeBytes = n; this.sealError = null;
+    } catch (e) { this.sealError = e.code || e.message; this.sealAfter = Date.now() + RETRY; return; }
+    // Not waited for: pruning may wait for a checkpoint, which waits for these writes.
+    if (this.prune) this.reclaim();
+  }
+  // Deletes the oldest sealed segments until the log is back under PRUNE_TO of its limit.
+  async reclaim() {
+    if (!this.prune || this.reclaiming || this.missed || this.starting || this.logBytes <= this.maxLogBytes * PRUNE_TO) return;
+    this.reclaiming = true;
+    try {
+      this.acked = await readAck(this.dir);
+      const ack = this.acked !== null && this.acked < this.seq ? this.acked : -1;
+      const can = () => this.sealed.filter((s) => s.seq <= ack && !this.pinned.has(s.seq));
+      if (!can().length) return;
+      // Only what a saved checkpoint holds: a restart never needs a deleted segment.
+      if (!(this.saved?.seq > can()[0].seq)) await this.checkpoint();
+      for (const s of can()) {
+        if (this.logBytes <= this.maxLogBytes * PRUNE_TO || !(this.saved?.seq > s.seq) || this.missed || this.starting) break;
+        await rm(s.file);
+        this.sealed = this.sealed.filter((x) => x !== s);
+        this.sealedBytes -= s.bytes; this.logBytes -= s.bytes;
+        this.pruned = { segments: this.pruned.segments + 1, bytes: this.pruned.bytes + s.bytes, through: Math.max(this.pruned.through ?? -1, s.seq) };
+        await writeDurable(join(this.dir, PRUNED), JSON.stringify(this.pruned));
+      }
+      if (this.logBytes < this.maxLogBytes) this.logFull = false;
+    } catch (e) { this.sealError = `Pruning failed: ${e.code || e.message}`; } finally { this.reclaiming = false; }
+  }
+
+  // Saves the numbers with the place in the log they were counted to. Lines still waiting for the
+  // disk are counted already, so the place is behind them, and nothing is sealed until they are there.
+  // A write that fails, or a run mark written meanwhile, makes that place wrong: then nothing is saved.
+  checkpoint() {
+    if (this.checkpointOff || !this.file) return Promise.resolve(false);
+    return (this.checkpointing ??= this.saveCheckpoint().finally(() => { this.checkpointing = null; }));
+  }
+  // The numbers are taken at the call, not after a turn of the event loop.
+  async saveCheckpoint() {
+    if (this.missed || this.starting || this.torn) return false;
+    if (this.decisionsFull) { this.checkpointError = `More than ${MAX_DECISIONS} decisions of adapt`; return false; }
+    const at = { seq: this.seq, gen: this.gen, offset: this.activeBytes + this.inflight + this.queued }, failures = this.failures, marks = this.markWrites;
+    if (this.saved?.seq === at.seq && this.saved?.offset === at.offset && this.saved?.gen === at.gen) return true;
+    let state;
+    try {
+      state = serialize({
+        all: plain(this.all), runs: this.runs.map(({ stats, ...m }) => ({ ...m, stats: plain(stats) })), pauses: this.pauses, latest: this.latest,
+        gaps: this.gaps, partial: this.partial, decisions: this.decisions, pinned: [...this.pinned], startups: this.startups, operatorRequests: this.operatorRequests,
+      });
+    } catch (e) { this.checkpointError = e.message; return false; }
+    const operator = this.operator?.key ?? '';
+    this.upTo = at;
+    try {
+      while (this.activeBytes < at.offset && this.writing && this.failures === failures && this.markWrites === marks) await new Promise((r) => this.waiters.push(r));
+      if (this.activeBytes < at.offset || this.seq !== at.seq || this.failures !== failures || this.markWrites !== marks) return false;
+      const ts = Date.now(), fp = await fingerprint(this.file, at.offset), body = serialize({ format: FORMAT, code: await codeHash(), operator, at, fp, ts, state });
+      await writeDurable(join(this.dir, CHECKPOINT), body);
+      this.saved = { ...at, ts, bytes: body.length };
+      this.checkpointError = null;
+      return true;
+    } catch (e) { this.checkpointError = e.code || e.message; return false; } finally { this.upTo = null; }
+  }
+  // The saved numbers and the rest of the log after them, or null when they do not fit this log.
+  async readCheckpoint() {
+    const no = (why) => { this.checkpointError = `Checkpoint not used: ${why}`; return null; };
+    let ck;
+    try { ck = deserialize(await readFile(join(this.dir, CHECKPOINT))); } catch (e) { return e.code === 'ENOENT' ? null : no(e.code || 'unreadable'); }
+    if (ck?.format !== FORMAT) return no('another format');
+    if (ck.code !== await codeHash()) return no('made by another version');
+    // Who counts as the operator decides what is in the numbers.
+    if (ck.operator !== (this.operator?.key ?? '')) return no('TRAP_OPERATOR_IPS changed');
+    const { at } = ck, seg = at.seq === this.seq ? { file: this.file, bytes: this.activeBytes, gen: this.gen } : this.sealed.find((s) => s.seq === at.seq);
+    if (!seg) return no(`segment ${at.seq} is gone`);
+    const gen = seg.gen !== undefined ? seg.gen : (await headerOf(seg.file))?.gen ?? null;
+    if (gen !== at.gen) return no('the log was replaced');
+    if (seg.bytes < at.offset || await fingerprint(seg.file, at.offset) !== ck.fp) return no('the log was changed');
+    try {
+      const s = deserialize(ck.state), base = this.blank([]);
+      base.all = revive(s.all, this.origins);
+      base.runs = s.runs.map(({ stats, ...m }) => ({ ...m, stats: revive(stats, this.origins, base.all) }));
+      Object.assign(base, { pauses: s.pauses, latest: s.latest, gaps: s.gaps, decisions: s.decisions, pinned: new Set(s.pinned), startups: s.startups, operatorRequests: s.operatorRequests });
+      this.saved = { ...at, ts: ck.ts };
+      return { base, parts: this.parts(at), seq: at.seq, partial: s.partial };
+    } catch (e) { return no(e.message); }
+  }
+  tick() {
+    const run = async () => {
+      if (this.sealed.length || this.seq) this.acked = await readAck(this.dir);
+      await this.checkpoint();
+      await this.reclaim();
+    };
+    return (this.ticking ??= run().catch(() => {}).finally(() => { this.ticking = null; }));
+  }
+  // Stops the timer, lets everything waiting get to the disk and saves the numbers.
+  async close() {
+    clearInterval(this.timer); this.timer = null;
+    await this.ticking;
+    while (this.writing) await this.writing;
+    await this.checkpoint();
+  }
+
+  // Marked so when it came in, or from an address that is the operator's now: the log on the disk
+  // is never changed, what was written before the setting is left out when it is read.
+  isOperator(ev) {
+    if (ev.operator) return true;
+    if (!this.operator || typeof ev.ip !== 'string') return false;
+    // An IPv6 visitor is written down by its /64, as four groups.
+    return this.operator.has(ev.ip.includes(':') && !isIP(ev.ip) ? `${ev.ip}::` : ev.ip);
+  }
   apply(ev) {
+    // The operator's own requests stay in the log and out of the numbers.
+    if (this.isOperator(ev)) { this.operatorRequests += 1 + (ev.more || 0); return; }
     const last = this.all.sessions.get(ev.sid)?.last;
     if (last && ev.ts - last >= PAUSE) {
       this.pauses.push({ from: ev.ts, quiet: ev.ts - last, ip: ev.ip });
@@ -562,18 +843,21 @@ export class Telemetry {
   async writeRunMark(line) {
     const data = Buffer.from(line);
     this.logBytes += data.length;
+    this.markWrites++;
     let written = 0, error = null;
     try {
       if (this.torn) {
         const added = await endLine(this.file);
-        this.logBytes += added;
+        this.logBytes += added; this.activeBytes += added;
         this.torn = false;
       }
       const file = await open(this.file, 'a', 0o600);
       try { ({ bytesWritten: written } = await file.write(data)); } finally { await file.close(); }
     } catch (e) { error = e.code || String(e); }
     this.logBytes -= data.length - written;
-    if (written) this.torn = written < data.length;
+    this.activeBytes += written;
+    // A segment with a run in it is never pruned: without it a full read would lose the run.
+    if (written) { this.pinned.add(this.seq); this.torn = written < data.length; }
     // The full JSON object is already readable even if only its newline is missing.
     if (written < data.length - 1) {
       this.logFull = false;
@@ -588,7 +872,8 @@ export class Telemetry {
   async startRun({ name, from } = {}) {
     if (this.missed || this.starting) throw new Error('Another run is being started');
     if (this.runs.length >= MAX_RUNS) throw new Error(`There are ${MAX_RUNS} runs already`);
-    const past = from !== undefined && from !== null, lost = () => { if (past && (this.gaps || !this.file)) throw new Error('Only possible while everything is in the log'); };
+    // One in the past is counted again from the whole log, so none of it may be missing.
+    const past = from !== undefined && from !== null, lost = () => { if (past && (this.gaps || !this.file || this.partial)) throw new Error('Only possible while everything is in the log'); };
     if (past && (!Number.isSafeInteger(from) || from < 1 || from > Date.now())) throw new Error('The start must be in the past');
     lost();
     this.starting = true;
@@ -603,7 +888,7 @@ export class Telemetry {
       if (this.runs.some((r) => r.from === mark.from)) throw new Error('A run starts at that moment already');
       const line = `${JSON.stringify({ ts: now, run: mark })}\n`;
       this.missed = [];
-      const next = past ? await this.readLog(this.logBytes, null, mark) : null;
+      const next = past ? await this.readLog(this.parts(), null, mark) : null;
       // Check requests from the replay before committing the new run to disk.
       while (this.writing) await this.writing;
       lost();
@@ -629,12 +914,23 @@ export class Telemetry {
     for (const ev of this.missed) if (ev.ts >= mark.from) this.runs.findLast((r) => r.from <= ev.ts)?.stats.apply(ev);
   }
 
+  // What the log holds and what it lost, in one place for the dashboard.
+  logState() {
+    return {
+      bytes: this.logBytes, max: this.maxLogBytes, full: this.logFull, error: this.logError,
+      dropped: this.dropped, pending: this.queued + this.inflight, gaps: this.gaps, partial: this.partial, operator: this.operatorRequests,
+      segments: { rotate: this.segmentBytes, prune: this.prune, seq: this.seq, sealed: this.sealed.length, sealedBytes: this.sealedBytes, pinned: this.pinned.size, acked: this.acked, pruned: this.pruned, holes: this.holes, error: this.sealError, note: this.segmentNote },
+      checkpoint: { off: this.checkpointOff, saved: this.saved, error: this.checkpointError, restored: this.restored },
+      startup: this.startup, startups: [...this.startups].reverse(),
+    };
+  }
+
   // 'all', the id of a run, or nothing for the newest run.
   view(run) { return run === 'all' ? this.all : run ? this.runs.find((r) => r.id === run)?.stats ?? null : this.runs.at(-1).stats; }
   overview(run = 'all') {
     const stats = this.view(run);
     return stats && {
-      now: Date.now(), log: { bytes: this.logBytes, max: this.maxLogBytes, full: this.logFull, error: this.logError }, originData: this.origins.loaded,
+      now: Date.now(), log: this.logState(), originData: this.origins.loaded,
       runs: this.runs.map(({ id, name, from, stats: s }, i) => ({ id, name, from, to: this.runs[i + 1]?.from ?? null, requests: [...s.sessions.values()].reduce((n, x) => n + x.requests, 0) })),
       pauses: [...this.pauses].reverse(), whole: this.all.reach(), ...stats.overview(),
     };

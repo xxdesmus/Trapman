@@ -287,7 +287,9 @@ export function makeWorld(seed, cfg) {
   }
 
   // The defaults are the ordinary maze, and must not change.
-  const world = { compact: company, tokens, looks, guest, isToken, epoch, roleOf, one: (...key) => person(int(9000, ...key)), member: (label, n, ...key) => person(int(9000, ...key)), heads: (label, usual) => usual,
+  // Member n is the same person wherever a number names them: the directory, the mail
+  // archive and the partner API agree, and so does the check of an address.
+  const world = { compact: company, tokens, looks, guest, isToken, epoch, roleOf, one: (...key) => person(int(9000, ...key)), member: (label, n) => person(n), heads: (label, usual) => usual,
     bank: (last) => `**** **** **** ${last}`, address: (asset, a, b) => `${asset === 'BTC' ? 'bc1q' : '0x'}${a}...${b}`, print: (...key) => hex(40, ...key), crypt: (h) => h,
     size: (usual) => usual, every: (k, n, ...key) => n % k === int(k, ...key), sites: (label) => company?.sites(label) ?? SITES, geo, hooks, kind, freshHost, profile, themes: THEMES, company: cfg.company, brand: tokens ? tokens.brand : () => prefix.slice(0, 2), base, seed, hex, int, pick, chance, same, hostName, url, resolve, theme, otherTheme, child, childAs, childWide, isSite, makeLabel, cred, checkCred, noting, date, daysAgo, nth, grown, latest, nightly, worked, patchedAt, daily, banked, coded, rising, pace, seen, lastAt, person, system, city, sealId, openId };
   if (!company) return world;

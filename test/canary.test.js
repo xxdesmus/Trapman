@@ -11,15 +11,19 @@ import { Adapt } from '../src/adapt.js';
 import { Firewall } from '../src/firewall.js';
 import { makeServices } from '../src/services.js';
 import { request } from '../scripts/client.js';
+import { Provenance } from '../src/provenance.js';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const FIELDS = ['canary_from', 'canary_path', 'canary_action', 'canary_valid'];
 
 // wrap stands between the trap and the services, to make an answer fail.
-async function maze(extra, wrap = (handle) => handle) {
+async function maze(extra, wrap = (handle) => handle, provenance = undefined) {
   const env = { TRAP_PORT: '0', DASH_PORT: '0', TRAP_DELAY_MS: '0', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_TRUST_PROXY: '1', ...extra };
   const w = makeWorld(makeSeed('canary-secret-canary-secret-canary'), loadConfig(env)), events = [];
   const adapt = new Adapt({ world: w, on: false });
-  const srv = createTrap({ cfg: loadConfig(env), world: w, handle: wrap(makeServices(w, adapt)), telemetry: { record: (ev) => events.push(ev), logFull: false }, capture: null, adapt, firewall: new Firewall({ world: w, on: false }) });
+  const srv = createTrap({ cfg: loadConfig(env), world: w, handle: wrap(makeServices(w, adapt)), telemetry: { record: (ev) => events.push(ev), logFull: false }, capture: null, adapt, firewall: new Firewall({ world: w, on: false }), provenance });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const port = srv.address().port;
   // The line the trap wrote for this one request.
@@ -107,6 +111,7 @@ for (const [name, env] of [['the ordinary maze', {}], ['a company of real size',
       assert.equal(head.res.status, 200);
       assert.equal(head.res.text, '');
       assert.equal(head.ev.bytes, 0);
+      assert.equal(head.ev.delivered, false);
       // What the page offers is still written down: it is what was asked for.
       assert.deepEqual(head.ev.leaks, ['netbox']);
       const after = await ask('netbox', '/api/sites', X, leaked);
@@ -119,7 +124,7 @@ for (const [name, env] of [['the ordinary maze', {}], ['a company of real size',
       assert.ok(!('bait_file' in notes.ev) && !('bait_rev' in notes.ev));
 
       // The same page read with GET does, so the HEAD above is what made the difference.
-      await ask('api', '/v1/documents/svc-netbox', X, apiToken);
+      assert.equal((await ask('api', '/v1/documents/svc-netbox', X, apiToken)).ev.delivered, true);
       const used = await ask('netbox', '/api/sites', X, leaked);
       assert.equal(used.ev.canary_from, 'api');
       assert.equal(used.ev.canary_action, 'used');
@@ -127,6 +132,40 @@ for (const [name, env] of [['the ordinary maze', {}], ['a company of real size',
     } finally {
       await srv.close();
     }
+  });
+
+  test(`a lure is still named after a restart, but not after it expired: ${name}`, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'traphouse-canary-')), X = '10.63.0.1';
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const first = new Provenance({ dir });
+    await first.load();
+    const before = await maze(env, undefined, first);
+    let leaked;
+    try {
+      const doc = await before.ask('api', '/v1/documents/svc-netbox', X, before.w.cred('api', before.sidOf(X)));
+      leaked = /Service token \(read\): (\S+) \./.exec(JSON.parse(doc.res.text).body)[1];
+    } finally { await before.srv.close(); }
+    await first.close();
+    // Only a keyed digest of the value is written down.
+    const file = await readFile(join(dir, 'provenance.jsonl'), 'utf8');
+    assert.match(file, /^\{"k":"[0-9a-f]{16}","l":"netbox"/m);
+    assert.ok(!file.includes(leaked));
+
+    const second = new Provenance({ dir });
+    await second.load();
+    const after = await maze(env, undefined, second);
+    try {
+      const used = await after.ask('netbox', '/api/sites', X, leaked);
+      assert.equal(used.ev.canary_from, 'api');
+      assert.equal(used.ev.canary_path, '/v1/documents/svc-netbox');
+      assert.equal(used.ev.canary_action, 'used');
+    } finally { await after.srv.close(); }
+
+    // Past its time it names nothing, and the next rewrite leaves it out.
+    const late = new Provenance({ dir, now: () => Date.now() + 91 * 86400000 });
+    await late.load();
+    assert.equal(late.state().kept, 0);
+    assert.equal(await readFile(join(dir, 'provenance.jsonl'), 'utf8'), '');
   });
 
   test(`an answer that fails hands nothing out: ${name}`, async () => {

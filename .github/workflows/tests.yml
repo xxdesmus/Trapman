@@ -14,10 +14,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [20, 22, 24]
+        # The supported LTS lines, and whichever is the newest LTS today.
+        node: [22, 24, 'lts/*']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
@@ -25,3 +28,61 @@ jobs:
       - run: npm run suspect -- 6000 0123456789abcdef0123456789abcdef
         env:
           TRAP_COMPACT: '1'
+
+  deploy:
+    # What deploy/setup.sh writes onto a server, checked without a server.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Shell scripts parse and pass shellcheck
+        run: |
+          for f in deploy/*.sh; do bash -n "$f"; done
+          shellcheck -S warning deploy/*.sh
+      - name: Render the unit and the nginx site
+        run: bash deploy/setup.sh --render "$RUNNER_TEMP/r" example.com
+      - name: systemd accepts the unit
+        run: systemd-analyze verify --man=no "$RUNNER_TEMP/r/traphouse.service"
+      - name: nginx accepts both sites, with and without the edge log
+        run: |
+          r=$RUNNER_TEMP/r
+          mkdir -p "$r/live/example.com"
+          openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=example.com -days 1 \
+            -keyout "$r/live/example.com/privkey.pem" -out "$r/live/example.com/fullchain.pem" 2>/dev/null
+          chmod -R a+rX "$r"
+          # harden.sh defines this format on a server; any definition of the name will do here.
+          echo "log_format traphouse_edge '\$time_iso8601 \$remote_addr \$status';" > "$r/0-edge-format.conf"
+          for s in site site-edge; do
+            docker run --rm -v "$r/live:/etc/letsencrypt/live:ro" -v "$r/0-edge-format.conf:/etc/nginx/conf.d/0-edge-format.conf:ro" \
+              -v "$r/$s.conf:/etc/nginx/conf.d/default.conf:ro" nginx:stable sh -c 'mkdir -p /var/log/traphouse-edge && nginx -t'
+          done
+          grep -qx '  access_log off;' "$r/site.conf"
+          grep -qx '  access_log /var/log/traphouse-edge/access.log traphouse_edge;' "$r/site-edge.conf"
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: compose file is valid
+        run: docker compose config --quiet
+      - run: docker build -t traphouse:ci .
+      - name: runs as a non-root user and keeps its data to itself
+        run: |
+          [ "$(docker run --rm traphouse:ci id -u)" != 0 ]
+          [ "$(docker run --rm traphouse:ci stat -c %a /data)" = 700 ]
+          docker run -d --name trap --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            -p 127.0.0.1:18088:8088 traphouse:ci
+          for _ in $(seq 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: www.tarnwick.localhost' http://127.0.0.1:18088/) || code=000
+            [ "$code" != 200 ] || break
+            sleep 1
+          done
+          [ "$code" = 200 ] || { echo "container returned $code"; exit 1; }
+          [ "$(docker exec trap stat -c %a /data/secret)" = 600 ]
+          [ -z "$(docker exec trap find /data -perm -004 ! -type l)" ] || { echo "world-readable files in /data"; exit 1; }
+          docker rm -f trap
