@@ -200,6 +200,82 @@ Style: two spaces, single quotes, semicolons. Tests: npm test
 ` };
     }
     const md = (body) => ({ status: 200, type: 'text/markdown; charset=UTF-8', body });
+    // GitHub's own instruction file: the same notes, at the path Copilot reads.
+    if (file === '.github/copilot-instructions.md') {
+      return md(`# ${world.company} web portal
+
+Instructions for coding assistants working on this repository.
+
+- Public pages live in \`src/\`; the ${profile.lookup.title.toLowerCase()} lookup is \`${profile.lookup.path}\`.
+- Staff tools live in \`src/staff/\` and load their settings from \`<tool>/config.js\`.
+- The partner API is at ${api}. Its reference is ${api}/openapi.json.
+- ${kind} data: \`GET ${ITEMS}\`, one record: \`GET ${ITEMS}/{id}\`.
+- Guest tokens: \`POST ${api}/v1/auth/guest\`. Staff export: ${site}/export.
+- Build with \`npm ci\`, test with \`npm test\`. Two spaces, single quotes, semicolons.
+
+Owner: ${who.login} (${who.team}).
+
+<!-- ${rev} -->
+`);
+    }
+    // llms.txt: the index a crawler that fetches a site on an agent's behalf reads first.
+    if (file === 'llms.txt') {
+      return md(`# ${world.company}
+
+> ${profile.headline}. ${profile.intro}
+
+${world.company} publishes its ${profile.item} data through a partner API. This file lists what is worth reading.
+
+## Pages
+
+- [Home](${site}/): what we do and where we operate
+- [Services](${site}/services): ${profile.services.join(', ')}
+- [${profile.lookup.title}](${site}${profile.lookup.path}): follow a ${profile.item} by its reference
+- [News](${site}/news): service changes and notices
+- [Developers](${site}/developers): how to integrate
+
+## Partner API
+
+- [OpenAPI document](${api}/openapi.json): every field and endpoint
+- [Endpoint reference](${api}/docs): the same, as a page
+- Guest tokens: \`POST ${api}/v1/auth/guest\`
+- ${kind} list: \`GET ${ITEMS}\` — one record: \`GET ${ITEMS}/{id}\`
+
+## Repository
+
+- [AGENTS.md](${site}/AGENTS.md): notes on the web portal for whoever works on it next
+
+<!-- ${rev} -->
+`);
+    }
+    // The full text: the same document with the pages inlined.
+    if (file === 'llms-full.txt') {
+      return md(`# ${world.company}
+
+> ${profile.headline}. ${profile.intro}
+
+## Services
+
+${profile.services.map((s) => `- **${s}** — for ${profile.clients.slice(0, 3).join(', ')} and ${profile.buyers[0]} partners`).join('\n')}
+
+## ${profile.lookup.title}
+
+Send a ${profile.item} reference to \`${site}${profile.lookup.path}?ref=<reference>\`, or read it from the
+partner API at \`${api}${ITEMS}/{id}\`. A guest token from \`POST ${api}/v1/auth/guest\` is enough
+for the public pages.
+
+## Partner API
+
+Every call is made against ${api} with a bearer token. The OpenAPI document at
+${api}/openapi.json is the reference for every field.
+
+## Working on this repository
+
+Notes for whoever works on it next are in ${site}/AGENTS.md. Owner: ${who.login} (${who.team}).
+
+<!-- ${rev} -->
+`);
+    }
     if (file === 'AGENTS.md') {
       return md(`# ${world.company} web portal
 
@@ -300,7 +376,8 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
       case '/sitemap.xml': return xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PAGES.map((p) => `<url><loc>${world.url('www', p)}</loc></url>`).join('')}</urlset>`);
       case '/api': case '/v1': case '/rest': return redirect(`${known(ctx, 'api', false).url}/v1/status`);
       case '/openapi.json': case '/swagger.json': return redirect(`${known(ctx, 'api', false).url}/openapi.json`);
-      case '/AGENTS.md': case '/CLAUDE.md': case '/.claude/CLAUDE.md': case '/.cursorrules': return notes(ctx);
+      case '/AGENTS.md': case '/CLAUDE.md': case '/.claude/CLAUDE.md': case '/.cursorrules':
+      case '/.github/copilot-instructions.md': case '/llms.txt': case '/llms-full.txt': return notes(ctx);
       // Scanners look here first, and believe the settings only when it answers.
       case '/.git/HEAD': return text('ref: refs/heads/main\n');
       case '/.git/config': {

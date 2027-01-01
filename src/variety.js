@@ -228,7 +228,10 @@ export function makeVariety(world, tokens, company) {
   const refuse = (ctx) => ({ headers: { Allow: 'GET, HEAD' }, ...(ctx.host.role === 'portal' ? serverPage(405) : { status: 405, type: 'application/json', body: `${JSON.stringify(fault(ctx, 405, 'method_not_allowed', pick(['Method not allowed', 'Method Not Allowed', 'This method is not supported here'], 'method', ...at(ctx.host.label))))}\n` }) });
   const options = (ctx) => pick([() => ({ status: 204, type: 'text/plain', body: '', headers: { Allow: 'GET, HEAD, OPTIONS' } }), () => ({ status: 200, type: 'text/html; charset=utf-8', body: 'GET,HEAD', headers: { Allow: 'GET,HEAD' } }), () => refuse(ctx)], 'options', ...at(ctx.host.label))();
   // Half of the systems have no such file, and answer as for any other path.
-  const robots = (label) => (label === 'www' ? 'User-agent: *\nDisallow: /\n' : pick([null, null, 'User-agent: *\nDisallow: /\n', 'User-agent: *\r\nDisallow: /\r\n', '# internal\nUser-Agent: *\nDisallow: /'], 'robots', ...at(label)));
+  // The public website invites crawlers in and names its sitemap, as a real company site
+  // does: that is how an agent fetching the site on somebody's behalf finds it. The
+  // systems behind it keep telling them to stay out.
+  const robots = (label) => (label === 'www' ? `User-agent: *\nAllow: /\n\nSitemap: ${world.url('www', '/sitemap.xml')}\n` : pick([null, null, 'User-agent: *\nDisallow: /\n', 'User-agent: *\r\nDisallow: /\r\n', '# internal\nUser-Agent: *\nDisallow: /'], 'robots', ...at(label)));
 
   // ---- versions: what a system says of itself is the same wherever it says it
   const home = (label) => (['api', 'idp', 'mail', 'net', 'pay', 'vpn'].includes(kind(label)) ? company.main(label, kind(label)) : label);

@@ -117,7 +117,13 @@ test('robots, methods and refusals are not the same everywhere', async () => {
   assert.equal((await send('db', '/api/databases', { method: 'DELETE', token: null })).status, 401);
   assert.equal((await send('db', '/api/databases', { method: 'DELETE' })).status, 405);
   assert.equal((await send('sw-gdn-01', '/', { method: 'OPTIONS', token: null })).status, 403);
-  assert.match((await send('www', '/robots.txt', { token: null })).text, /Disallow: \//);
+  // The website invites crawlers in and names its sitemap; the systems behind it keep them out.
+  assert.match((await send('www', '/robots.txt', { token: null })).text, /Allow: \//);
+  assert.match((await send('www', '/robots.txt', { token: null })).text, /Sitemap: /);
+  for (const l of ['api', 'git', 'ci', 'metrics', 'config', 'sso', 'mail', 'pay', 'vpn', 'db']) {
+    const r = await send(l, '/robots.txt', { token: null });
+    if (r.status === 200) assert.match(r.text, /Disallow: \//, l);
+  }
 });
 
 test('a system has one version, wherever it says it', () => {

@@ -11,6 +11,9 @@ import { anyOrigin } from './flaws.js';
 import { serverPage } from './variety.js';
 
 const MAX_BODY = 64 * 1024;
+// What the public website tells a crawler: come in, and here is the map. A real company
+// site says this, and it is how an agent that fetches a site on somebody's behalf finds it.
+const PORTAL_ROBOTS = (world) => `User-agent: *\nAllow: /\n\nSitemap: ${world.url('www', '/sitemap.xml')}\n`;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'OPTIONS']);
 // Files on disk: a server names their version and lets them be kept a day.
 const STATIC = /^\/(?:assets\/.+|favicon\.ico|sitemap\.xml|robots\.txt)$/;
@@ -173,7 +176,11 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     // Search engines are kept out by the rules of the website, which only it has, and
     // by a header. Whoever asks gets the same answer: a status that turns on the name a
     // client gives is seen with a single request.
-    const v = world.vary, robots = path === '/robots.txt' && host ? (v ? v.robots(host.label) : host.role === 'portal' && !bare ? 'User-agent: *\nDisallow: /\n' : null) : null;
+    // The public website invites crawlers in and names its sitemap; the systems behind it
+    // still tell them to keep out, which is what a real company's estate looks like.
+    // By number the same rules are served: a crawler that resolves the address first must
+    // not be told something different from one that used the name.
+    const v = world.vary, robots = path === '/robots.txt' && host ? (v ? v.robots(host.label) : host.role === 'portal' ? PORTAL_ROBOTS(world) : null) : null;
     // Said by the web server in front, before any of the systems is asked.
     const server = (status, other) => (v ? { ...other, ...serverPage(status), server: true } : { status, ...other, server: true });
     const free = cfg.allow.has(ip) || allowance(key, started);
@@ -235,7 +242,13 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     if (cfg.delayMs > 0 && free) await new Promise((r) => setTimeout(r, 15 + (pace < 1 ? cfg.delayMs * pace * 0.4 : 0) + Math.random() * cfg.delayMs * pace + work + cfg.delayMs * 0.1 * Math.min(1, out.body.length / 16384)));
     // Every system has headers of the framework it is written in, and the web server in front none.
     const own = host && !out.server ? (v ? world.tokens : world.looks) : null, html = /^text\/html/.test(out.type);
-    const quiet = own && html && own.inPage(host.label) && out.body.includes('<head>');
+    // The public website is meant to be found: search engines index it, and the crawlers
+    // that fetch a site on an agent's behalf come the same way. The systems behind it
+    // stay out of every index, as they always were.
+    // Whoever asks gets the same page, whether by name or by number: a status or a header
+    // that turns on the Host it came by is a fingerprint in one request.
+    const indexable = host?.role === 'portal';
+    const quiet = !indexable && own && html && own.inPage(host.label) && out.body.includes('<head>');
     const body = Buffer.from(quiet ? out.body.replace('<head>', '<head><meta name="robots" content="noindex,nofollow">') : out.body);
     // What lies on disk has a version, and whoever has it already is told so.
     const still = out.status === 200 && STATIC.test(path) && !out.server;
@@ -257,7 +270,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
         Server: 'nginx',
         ...(set ? { 'Set-Cookie': set } : {}), ...cors,
         ...own?.headers(host.label, requestId),
-        ...(own && (html || !v) && !quiet ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}),
+        ...(own && !indexable && (html || !v) && !quiet ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}),
         ...(still ? { 'Cache-Control': 'public, max-age=86400', ETag: tag, 'Last-Modified': new Date(world.epoch).toUTCString() } : {}),
         ...(unchanged ? {} : { 'Content-Type': out.type, ...(out.status === 204 ? {} : { 'Content-Length': body.length }) }), ...out.headers,
         ...(tooBig ? { Connection: 'close' } : {}),

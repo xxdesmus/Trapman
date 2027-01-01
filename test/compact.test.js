@@ -148,8 +148,14 @@ test('each kind of system has headers of its own, and a host keeps its own', asy
     for (const r of all) assert.equal(r.headers.server, 'nginx');
     assert.equal(new Set(all.map(own)).size, 1, `${label}: errors look like the other answers`);
     sets.set(label, own(all[0]) + all[0].headers['cache-control']);
-    // No search engine lists a page of the maze, whichever way it is said.
-    for (const r of all) if (/html/.test(r.headers['content-type'])) assert.ok(/noindex|none/.test(r.headers['x-robots-tag']) || /<meta name="robots" content="[^"]*(noindex|none)/i.test(r.text), label);
+    // No search engine lists a page of the systems behind the website, whichever way it is
+    // said. The website itself is meant to be found: it carries neither.
+    for (const r of all) {
+      if (!/html/.test(r.headers['content-type'])) continue;
+      const told = /noindex|none/.test(r.headers['x-robots-tag'] || '') || /<meta name="robots" content="[^"]*(noindex|none)/i.test(r.text);
+      if (label === 'www') assert.ok(!told, 'the website is indexable');
+      else assert.ok(told, label);
+    }
   }
   assert.ok(new Set(sets.values()).size >= 8, [...sets].join('\n'));
   // An id in the headers is the one in the answer.

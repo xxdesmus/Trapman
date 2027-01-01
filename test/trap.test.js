@@ -313,7 +313,14 @@ test('a wordlist hits something now and then', async () => {
 });
 
 test('crawlers, allowed addresses and floods are kept out of the maze', async () => {
-  assert.match((await get('', '/robots.txt')).text, /Disallow: \//);
+  // The website invites a crawler in and names its sitemap; the systems behind it do not.
+  const rules = (await get('', '/robots.txt')).text;
+  assert.match(rules, /Allow: \//);
+  assert.match(rules, /Sitemap: /);
+  for (const l of ['api', 'git', 'ci', 'db']) {
+    const r = await get(l, '/robots.txt');
+    if (r.status === 200) assert.match(r.text, /Disallow: \//, l);
+  }
   // Crawlers are told by the rules and a header, not by another status: that would show in one request.
   for (const ua of ['Googlebot/2.1', 'Mozilla/5.0 (compatible; PerplexityBot/1.0)', 'Claude-SearchBot/1.0', 'Amazonbot/0.1']) {
     for (const host of ['', 'api']) assert.equal((await get(host, '/', { 'user-agent': ua })).status, (await get(host, '/', { 'user-agent': 'curl/8.5.0' })).status, ua);
