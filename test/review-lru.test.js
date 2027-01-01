@@ -14,10 +14,12 @@ import { Firewall } from '../src/firewall.js';
 import { makeServices } from '../src/services.js';
 import { request } from '../scripts/client.js';
 
-test('an address that keeps asking keeps its place in the rate limit', async () => {
+test('an address that keeps asking keeps its place in the rate limit', async (t) => {
+  // Exercise eviction, not refill. A slow runner can cross a refill boundary
+  // between the last two probes even when the original bucket was retained.
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const w = makeWorld(makeSeed('review-lru-secret-review-lru-secret'), loadConfig({ TRAP_COMPACT: '1', TRAP_PROFILE: 'payments' }));
-  // 0.1 a second is the slowest refill there is: 20000 requests take about ten
-  // seconds, so one second's worth of refill is one more request at most.
   const cfg = loadConfig({ TRAP_COMPACT: '1', TRAP_PROFILE: 'payments', TRAP_PORT: '0', DASH_PORT: '0', TRAP_DELAY_MS: '0', TRAP_RATE: '0.1', TRAP_BURST: '2', TRAP_TRUST_PROXY: '1' });
   const tele = new Telemetry({ dir: null, maxLogBytes: 1e9, origins: new Origins() });
   const adapt = new Adapt({ world: w, on: false });
@@ -34,8 +36,6 @@ test('an address that keeps asking keeps its place in the rate limit', async () 
 
     // 20000 other addresses fill the map past its cap, which is 20000. The first
     // address keeps asking every 500 keys, so its bucket is never the oldest one.
-    // That refresh is also what keeps this test steady: the slowest refill is 0.1 a
-    // second, so the last probe would have to be ten seconds stale to get a token.
     for (let i = 0; i < 20000; i++) {
       await get(`10.${100 + (i >> 16)}.${(i >> 8) & 255}.${i & 255}`);
       if (i % 500 === 0) await get('10.50.0.1');
