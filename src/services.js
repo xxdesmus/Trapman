@@ -17,7 +17,7 @@ const xml = (body, status = 200) => ({ status, type: 'application/xml', body: `<
 const page = (title, body, status = 200) => ({
   status, type: 'text/html; charset=utf-8',
   body: `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="stylesheet" href="/assets/site.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/favicon.ico" sizes="16x16"><link rel="stylesheet" href="/assets/site.css"></head>
 <body>${body}</body></html>
 `,
 });
@@ -151,6 +151,26 @@ export function makeServices(world, adapt = null) {
   const foot = `<footer class="site"><div class="wrap"><div class="cols"><div><h4>${esc(brandName)}</h4><ul><li>${esc(profile.headline)}</li></ul></div><div><h4>${esc(profile.lookup.title)}</h4><ul><li>${link(profile.lookup.path, profile.lookup.title)}</li><li>${link('/developers', 'Partner API')}</li></ul></div><div><h4>Company</h4><ul><li>${link('/news', 'News')}</li><li>${link('/services', 'Services')}</li><li>${link('/login', 'Customer login')}</li></ul></div></div><div class="legal"><span>&copy; ${esc(brandName)}</span><span>${esc(`${world.geo.home.length} ${profile.sites[0]} locations`)}</span></div></div></footer>`;
   // Every page of the website is wrapped the same way: chrome, main, footer.
   const shell = (body) => `${nav}<main>${body}</main>${foot}`;
+  // A 16x16 favicon in the company's own colour: a square with the mark inset, as a real
+  // company site has one. Browsers ask for it whether or not the page names it.
+  const FAVICON = (() => {
+    const rgb = [0x12, 0x39, 0x5c].map((c) => c + int(40, 'fav', c) - 20), [r, g, b] = rgb;
+    const px = Buffer.alloc(16 * 16 * 4);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const inset = x >= 4 && x <= 11 && y >= 4 && y <= 11, ring = inset && (x === 4 || x === 11 || y === 4 || y === 11);
+      const o = ((15 - y) * 16 + x) * 4;
+      if (ring) { px[o] = 255; px[o + 1] = 255; px[o + 2] = 255; px[o + 3] = 255; }
+      else { px[o] = b; px[o + 1] = g; px[o + 2] = r; px[o + 3] = 255; }
+    }
+    const head = Buffer.alloc(22 + 40), mask = Buffer.alloc(32);
+    head.writeUInt16LE(0, 0); head.writeUInt16LE(1, 2); head.writeUInt16LE(1, 4);
+    head.writeUInt8(16, 6); head.writeUInt8(16, 7); head.writeUInt16LE(1, 10); head.writeUInt16LE(32, 12);
+    head.writeUInt32LE(40 + px.length + mask.length, 14); head.writeUInt32LE(22, 18);
+    head.writeUInt32LE(40, 22); head.writeInt32LE(16, 26); head.writeInt32LE(32, 30);
+    head.writeUInt16LE(1, 34); head.writeUInt16LE(32, 36); head.writeUInt32LE(px.length, 40);
+    return Buffer.concat([head, px, mask]);
+  })();
+  const FAVICON_OUT = { status: 200, type: 'image/x-icon', body: FAVICON };
   const crumbs = (...parts) => `<p class="crumbs"><a href="/">Home</a>${parts.map(([h, l]) => ` / ${l ? link(h, l) : esc(h)}`).join('')}</p>`;
   // Who a service is for, in the profile's own words. It takes the index so that four
   // services do not all say the same thing.
@@ -275,6 +295,7 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
         const api = known(ctx, 'api', false), metrics = known(ctx, 'metrics', false);
         return { status: 200, type: 'text/javascript', body: `(function(){var c={apiBase:"${api.url}",guestAuth:"/v1/auth/guest",docs:"/openapi.json",rum:"${metrics.url}/api/health",build:"${hex(8, 'build')}"};\n// TODO(${(V ? world.one('www', 'todo') : world.person(12)).login}): drop the staging fallback before the next release\nwindow.${V ? `__${world.brand('www')}` : '__TW'}=c;fetch(c.apiBase+"/v1/status").catch(function(){});})();\n` };
       }
+      case '/favicon.ico': return FAVICON_OUT;
       case '/sitemap.xml': return xml(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${PAGES.map((p) => `<url><loc>${world.url('www', p)}</loc></url>`).join('')}</urlset>`);
       case '/api': case '/v1': case '/rest': return redirect(`${known(ctx, 'api', false).url}/v1/status`);
       case '/openapi.json': case '/swagger.json': return redirect(`${known(ctx, 'api', false).url}/openapi.json`);
@@ -772,6 +793,8 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
     // Switches, access points and printers have nothing to give, whatever is asked.
     if (V && Object.hasOwn(GEAR, ctx.host.role)) return { status: 403, ...V.gear(ctx.host.label, GEAR[ctx.host.role]) };
     if (Object.hasOwn(GEAR, ctx.host.role)) return json({ device: ctx.host.label, type: GEAR[ctx.host.role], error: 'forbidden', message: 'Management access only from the management network', request_id: ctx.requestId }, 403);
+    // Every host answers for a favicon, as every web server does.
+    if (ctx.path === '/favicon.ico') return FAVICON_OUT;
     // The public website is the only host with a browser front end, so it gets the full
     // sheet; the others keep the plain one their bare pages were written against. With the
     // variety layer on, the host's own type and link colour come on top either way.
