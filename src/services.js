@@ -83,8 +83,8 @@ footer.site a{color:#c8d6e3}
 footer.site .legal{border-top:1px solid rgba(255,255,255,.16);padding-top:1.1rem;display:flex;flex-wrap:wrap;gap:.5rem 1.5rem}
 @media (max-width:44rem){
   header.site .wrap{padding:.7rem 1rem}
-  header.site nav{margin-left:0;width:100%}
-  header.site nav a{padding:.4rem .55rem;font-size:.875rem}
+  header.site nav{margin-left:0;width:100%;gap:0}
+  header.site nav a{padding:.4rem .5rem;font-size:.8125rem}
   section{padding:1.75rem 0}
   section.hero h1{font-size:1.625rem}
   section.hero p.lead{font-size:1rem}
@@ -261,7 +261,7 @@ curl -sS ${esc(api.url)}${esc(ITEMS)} \\
         // The result is one sentence, as it always was: the reader (and a test) looks for
         // "REF: status, detail" in the page text.
         const result = found
-          ? `<p class="note"><strong>${esc(found.reference)}: ${esc(found.status)}, ${esc(profile.line(found))}</strong></p>`
+          ? `<p class="note" style="margin-top:1.25rem"><strong>${esc(found.reference)}: ${esc(found.status)}, ${esc(profile.line(found))}</strong></p>`
           : ref ? `<p class="error">${esc(`No ${profile.item} ${ref}.`)}</p>` : '';
         return page(profile.lookup.title, shell(`<section><div class="wrap">${crumbs([profile.lookup.title])}<h1>${esc(profile.lookup.title)}</h1><p class="lead">${esc(`Enter the reference from your confirmation e-mail. Example: ${profile.ref}184220.`)}</p><form action="${profile.lookup.path}"><label>Reference <input name="ref" placeholder="${profile.ref}184220" value="${esc(ref)}"></label> <button>Find</button></form>${result}</div></section>`));
       }
