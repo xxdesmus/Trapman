@@ -208,7 +208,7 @@ export function makeEstate(world, { json, page, link, list, num, notFound, denie
     if (!a) {
       if (about.size >= 10000) about.clear();
       const topic = pick(TOPICS, ...key), tongue = V.between(label, t.pair);
-      about.set(id, a = { key, topic, tongue, affair: pick((tongue?.AFFAIRS ?? AFFAIRS)[topic.key], 'affair', ...key), who: tongue ? third(label, t.pair, key) : person(label, 'cc', ...key), sys: world.system(label, ...key), town: tongue ? pick(tongue.towns, 'city', label, ...key) : world.city(label, ...key) });
+      about.set(id, a = { key, topic, tongue, affair: pick((tongue?.AFFAIRS ?? AFFAIRS)[topic.key], 'affair', ...key), who: third(label, t.pair, key), sys: world.system(label, ...key), town: tongue ? pick(tongue.towns, 'city', label, ...key) : world.city(label, ...key) });
     }
     return a;
   }

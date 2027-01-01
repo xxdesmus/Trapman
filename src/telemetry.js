@@ -233,9 +233,13 @@ class Stats {
     const m = /^(.*?)(\d{1,9})(-\d)?$/.exec(ev.path);
     const now = ev.id !== undefined ? [`${ev.host}${ev.path}?`, ev.id] : m ? [`${ev.host}${m[1]}`, Number(m[2])] : null;
     if (now) {
-      if (s.lastId && s.lastId[0] === now[0] && Math.abs(now[1] - s.lastId[1]) === 1) s.walk++; else if (!s.lastId || s.lastId[0] !== now[0]) s.walk = 0;
+      const step = s.lastId?.[0] === now[0] ? Math.abs(now[1] - s.lastId[1]) : null;
+      // The same record may be requested twice, for example once with HEAD and once with GET.
+      if (step === 1) {
+        s.walk++;
+        if (s.walk >= 4) found.push('ID walking');
+      } else if (step !== 0) s.walk = 0;
       s.lastId = now;
-      if (s.walk >= 4) found.push('ID walking');
     }
     for (const t of found) { k.note(k.techniques, t, ev.ts, s.traits, { example: at }); s.techniques.set(t, (s.techniques.get(t) || 0) + 1); }
     k.note(k.tools, tool, ev.ts, s.traits);
