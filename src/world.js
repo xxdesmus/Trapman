@@ -140,12 +140,32 @@ export function makeWorld(seed, cfg) {
   // address ties the two together.
   const prefix = cfg.tokenPrefix, credForm = new RegExp(`^${prefix}_([0-9a-f]{8})([0-9a-f]{28})$`);
   const oldCred = (label, sid) => `${prefix}_${sid}${hex(28, 'cred', label, sid)}`;
-  const oldCheck = (label, token) => { const m = credForm.exec(token || ''); return m && same(m[2], hex(28, 'cred', label, m[1])) ? m[1] : null; };
+  // A guest token is of the same form, but its last six digits hold, disguised, the
+  // quarter of an hour it was made, so that it ends after the day it says it lasts.
+  // Six digits count quarters for some 478 years: with four the count came round again
+  // after 683 days, and a long dead token woke up.
+  // Those handed out before this carry no time and keep working, as the leaked ones do.
+  const STEP = 900000, SLOTS = 0x1000000, slot = (now) => Math.floor(now / STEP) % SLOTS;
+  const guestMask = (label, sid) => parseInt(hex(6, 'guest-mask', label, sid), 16);
+  const guestCred = (label, sid, now) => { const s = slot(now); return `${prefix}_${sid}${hex(22, 'guest', label, sid, s)}${(s ^ guestMask(label, sid)).toString(16).padStart(6, '0')}`; };
+  function oldCheck(label, token, now) {
+    const m = credForm.exec(token || '');
+    if (!m) return null;
+    if (same(m[2], hex(28, 'cred', label, m[1]))) return m[1];
+    const s = parseInt(m[2].slice(22), 16) ^ guestMask(label, m[1]);
+    if (!same(m[2].slice(0, 22), hex(22, 'guest', label, m[1], s))) return null;
+    // the day is 96 quarters: made in the first, it is gone at the start of the 97th.
+    return now && (slot(now) - s + SLOTS) % SLOTS >= 86400e3 / STEP ? null : m[1];
+  }
   // In a company of real size every system has tokens of its own make, and every
   // mention brings another one, as accounts do.
   const roleOf = (label) => ALIASES[kind(label)] ?? kind(label);
   const tokens = company ? makeTokens(seed, company.unit, roleOf) : null;
   const cred = tokens ? (label, sid, ...key) => tokens.write(label, sid, key) : oldCred, checkCred = tokens ? tokens.read : oldCheck;
+  const guest = tokens ? tokens.guest : guestCred;
+  // Headers and cookie names by kind of system hold in the ordinary maze too; only its
+  // tokens keep their one form, or every one already handed out would stop working.
+  const looks = tokens ?? makeTokens(seed, () => null, roleOf);
   const isToken = tokens ? tokens.ours : (v) => credForm.test(v);
 
   // Dates count back from a fixed day: they must not move between two reads.
@@ -261,7 +281,7 @@ export function makeWorld(seed, cfg) {
   }
 
   // The defaults are the ordinary maze, and must not change.
-  const world = { compact: company, tokens, isToken, epoch, roleOf, one: (...key) => person(int(9000, ...key)), member: (label, n, ...key) => person(int(9000, ...key)), heads: (label, usual) => usual,
+  const world = { compact: company, tokens, looks, guest, isToken, epoch, roleOf, one: (...key) => person(int(9000, ...key)), member: (label, n, ...key) => person(int(9000, ...key)), heads: (label, usual) => usual,
     bank: (last) => `**** **** **** ${last}`, address: (asset, a, b) => `${asset === 'BTC' ? 'bc1q' : '0x'}${a}...${b}`, print: (...key) => hex(40, ...key), crypt: (h) => h,
     size: (usual) => usual, every: (k, n, ...key) => n % k === int(k, ...key), sites: (label) => company?.sites(label) ?? SITES, geo, hooks, kind, freshHost, profile, themes: THEMES, company: cfg.company, brand: tokens ? tokens.brand : () => prefix.slice(0, 2), base, seed, hex, int, pick, chance, same, hostName, url, resolve, theme, otherTheme, child, childAs, childWide, isSite, makeLabel, cred, checkCred, date, daysAgo, nth, grown, latest, nightly, worked, patchedAt, daily, banked, coded, rising, pace, seen, lastAt, person, system, city, sealId, openId };
   if (!company) return world;

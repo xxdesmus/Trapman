@@ -31,7 +31,7 @@ async function maze(env, times, dir) {
   const stop = () => { running.delete(app); return app.close(); };
   return { app, stop, dir, port, sid, get, enter, overview };
 }
-const plain = (r) => r.text.replaceAll(r.headers['x-request-id'], '');
+const plain = (r) => r.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '');
 const share = (list, yes) => list.filter(yes).length / list.length;
 
 test('a guessed name comes to life for everybody and stays, nonsense does not', async () => {
@@ -153,7 +153,7 @@ test('the firewall blocks an obvious attack for a while and never the trail', as
   assert.equal((await m.get('', '/tracking?ref=TW184220')).status, 200);
   const hit = await m.get('', "/tracking?ref=1'%20or%20'1'='1");
   assert.equal(hit.status, 403);
-  assert.match(hit.text, new RegExp(`Request blocked. Reference ${hit.headers['x-request-id']}`));
+  assert.match(hit.text, /Request blocked. Reference [0-9a-f-]{36}/);
   assert.doesNotMatch(hit.text, /cloudflare|cloudfront|modsecurity|akamai/i);
   assert.equal(hit.headers.server, 'nginx');
   assert.equal((await m.get('', '/services')).status, 403, 'the block lasts');

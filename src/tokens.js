@@ -30,7 +30,7 @@ const STYLES = {
   api: [[OWN, 'plain'], [OWN, 'hex'], [OWN, 'url']], pay: [[OWN, 'plain'], ['', 'plain'], [OWN, 'hex']], app: [[OWN, 'hex'], ['', 'uuid'], ['', 'plain']],
 };
 const OTHER = ['sid', 'session', 'session_id', 'SESSID', 'sess', 'web_session', 'auth_session'];
-const COOKIES = { ci: ['JSESSIONID', 'build_session'], git: ['_git_session', 'session_id'], metrics: ['dash_session', 'metrics_sess'], mail: ['webmail_sid', 'SESSID'], idp: ['sso_session', 'auth_sid'], vpn: ['portal_session', 'vpnsid'], db: ['console_sid', 'dbsess'] };
+export const COOKIES = { ci: ['JSESSIONID', 'build_session'], git: ['_git_session', 'session_id'], metrics: ['dash_session', 'metrics_sess'], mail: ['webmail_sid', 'SESSID'], idp: ['sso_session', 'auth_sid'], vpn: ['portal_session', 'vpnsid'], db: ['console_sid', 'dbsess'] };
 // Written in JavaScript, by what their pages say. The others are products of their own.
 const NODE = new Set(['portal', 'api', 'app', 'pay']), GEAR = new Set(['sw', 'ap', 'prn']);
 
@@ -104,7 +104,7 @@ export function makeTokens(seed, unitOf, kind) {
     const w = whose(token);
     if (!w || !same(String(token), put(label, w.sid, w.n))) return null;
     const x = shuffle.back(parseInt(w.n, 16), 'number');
-    return now && x >= SLOTS && (slot(now) - (x - SLOTS) + SLOTS) % SLOTS > 86400e3 / STEP ? null : w.sid;
+    return now && x >= SLOTS && (slot(now) - (x - SLOTS) + SLOTS) % SLOTS >= 86400e3 / STEP ? null : w.sid;
   }
   const ours = (token) => !!whose(token);
   // A cookie has the same parts, but a new number every time. Switches set none.
@@ -138,5 +138,7 @@ export function makeTokens(seed, unitOf, kind) {
   }
   // Search engines stay away from every page. Half of the systems say so in the page.
   const inPage = (label) => int(2, 'noindex', ...at(label)) === 0;
-  return { headers, inPage, write, guest, read, ours, whose: (token) => whose(token)?.sid ?? null, brand, issue, session, node: (label) => NODE.has(kind(label)) && !java(label) };
+  // The name a framework of its own gives its session, where its kind has one.
+  const named = (label) => { const [u, role] = at(label); return COOKIES[role] ? pick(COOKIES[role], 'cookie-name', u, role) : null; };
+  return { headers, inPage, named, write, guest, read, ours, whose: (token) => whose(token)?.sid ?? null, brand, issue, session, node: (label) => NODE.has(kind(label)) && !java(label) };
 }

@@ -158,10 +158,21 @@ test('each kind of system has headers of its own, and a host keeps its own', asy
 });
 
 test('what the web server in front says has no mark of a system behind it', async () => {
-  for (const r of [await get('nope', '/'), await request(`http://api.${D}:${port}/`, { port, headers: { ...from('10.1.9.71'), 'user-agent': 'Googlebot/2.1' } })]) {
+  for (const r of [await get('nope', '/')]) {
     assert.equal(r.status, 404);
     assert.deepEqual(Object.keys(r.headers).filter((h) => !/^(server|date|connection|keep-alive|content-type|content-length)$/.test(h)), []);
   }
+});
+
+test('a crawler, OPTIONS and the stylesheet are answered as in the ordinary maze', async () => {
+  const as = (label, path, ua, method = 'GET') => request(`http://${label}.${D}:${port}${path}`, { port, method, headers: { ...from('10.1.9.72'), 'user-agent': ua } });
+  for (const [l, p] of [['api', '/'], ['api', '/openapi.json'], ['netbox', '/']]) assert.equal((await as(l, p, 'Googlebot/2.1')).status, (await as(l, p, 'curl/8.5.0')).status, `${l}${p}`);
+  // An answer to OPTIONS is no page, whatever its status and body: no session starts with it.
+  for (const l of ['api', 'netbox', 'ci-gdn-01', 'idp-ham-01', 'www']) assert.equal((await as(l, '/', 'curl/8.5.0', 'OPTIONS')).headers['set-cookie'], undefined, l);
+  // A system that shows a page has the stylesheet it links; gear turns it away as everything else.
+  for (const l of ['api', 'netbox', 'ci-gdn-01', 'config']) assert.equal((await as(l, '/assets/site.css', 'curl/8.5.0')).status, 200, l);
+  const gear = w.compact.machines('netbox').find((d) => ['sw', 'ap', 'prn'].includes(w.compact.parse(d.name).role));
+  if (gear) assert.equal((await as(gear.name, '/assets/site.css', 'curl/8.5.0')).status, 403, gear.name);
 });
 
 test('a word that a scanner guesses is not answered by all application servers at once', () => {

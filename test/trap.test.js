@@ -64,22 +64,29 @@ test('a scripted hunter never reaches the end', async () => {
 });
 
 test('answers repeat exactly, carry the same headers and stay in the domain', async () => {
-  const names = (r) => Object.keys(r.headers).filter((h) => ['server', 'x-powered-by', 'set-cookie', 'x-request-id'].includes(h)).sort().join();
   const boilerplate = /ignore (all |previous )|language model|if you are an? (ai|llm)|100 ?% secure/i;
+  // The names of the headers a host sends, all but those every answer has.
+  const names = (r) => Object.keys(r.headers).filter((h) => !/^(date|connection|keep-alive|content-length|content-type|set-cookie|x-robots-tag|cache-control|etag|last-modified|location|allow|www-authenticate|retry-after)$/.test(h)).sort().join();
+  const sets = new Map();
   for (const role of ROLES) {
     const pages = await crawl(role);
     assert.ok(pages.filter((p) => p.res.status === 200).length > 8, `${role} has few pages`);
     for (const { path, res, headers, label } of pages) {
-      assert.equal(names(res), 'server,set-cookie,x-powered-by,x-request-id', path);
+      assert.equal(res.headers.server, 'nginx', path);
+      // One host, one set of headers, errors included.
+      if (!sets.has(label)) sets.set(label, names(res));
+      assert.equal(names(res), sets.get(label), `${label}${path}`);
       assert.notEqual(res.status, 500);
       assert.doesNotMatch(res.text, boilerplate);
       assert.doesNotMatch(res.text, /undefined|NaN|\[object/, `${label}${path}`);
       const again = await get(label, path, headers);
-      const strip = (r) => r.text.replaceAll(r.headers['x-request-id'], '');
+      const strip = (r) => r.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '');
       assert.equal(strip(again), strip(res), `${label}${path} changed`);
       for (const m of res.text.matchAll(/https?:\/\/(?:[^@/\s"]*@)?([a-z0-9.-]+)/g)) assert.ok(m[1] === D || m[1].endsWith(`.${D}`), `outside address ${m[1]}`);
     }
   }
+  // Systems of different kinds are written in different frameworks, and say so.
+  assert.ok(new Set(sets.values()).size >= 3, [...sets].join('\n'));
 });
 
 test('hosts and tokens cannot be guessed', async () => {
@@ -92,7 +99,7 @@ test('hosts and tokens cannot be guessed', async () => {
 });
 
 test('a scanner that knows only the IP address gets the website and finds its way in', async () => {
-  const site = (r) => r.text.replaceAll(r.headers['x-request-id'], ''), home = site(await get('', '/')), at = (host, path = '/') => request(`http://127.0.0.1:${port}${path}`, { port, headers: { ...from('10.0.14.1'), host } });
+  const site = (r) => r.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, ''), home = site(await get('', '/')), at = (host, path = '/') => request(`http://127.0.0.1:${port}${path}`, { port, headers: { ...from('10.0.14.1'), host } });
   for (const h of ['203.0.113.9', '203.0.113.9:8080', '[2001:db8::1]', '[2001:db8::1]:443', '']) { const r = await at(h); assert.equal(r.status, 200, h); assert.equal(site(r), home, h); }
   // Its links are names, and never repeat the address it came by.
   const dev = (await at('203.0.113.9', '/developers')).text;
@@ -307,10 +314,9 @@ test('a wordlist hits something now and then', async () => {
 
 test('crawlers, allowed addresses and floods are kept out of the maze', async () => {
   assert.match((await get('', '/robots.txt')).text, /Disallow: \//);
-  assert.equal((await get('api', '/', { 'user-agent': 'Googlebot/2.1' })).status, 404);
-  // As the first one came by, and a few of its kind.
-  for (const ua of ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36; compatible; OAI-SearchBot/1.4; robots.txt; +https://openai.com/searchbot', 'Mozilla/5.0 (compatible; PerplexityBot/1.0)', 'Claude-SearchBot/1.0', 'Amazonbot/0.1']) {
-    for (const host of ['', 'api']) assert.equal((await get(host, '/', { 'user-agent': ua })).status, 404, ua);
+  // Crawlers are told by the rules and a header, not by another status: that would show in one request.
+  for (const ua of ['Googlebot/2.1', 'Mozilla/5.0 (compatible; PerplexityBot/1.0)', 'Claude-SearchBot/1.0', 'Amazonbot/0.1']) {
+    for (const host of ['', 'api']) assert.equal((await get(host, '/', { 'user-agent': ua })).status, (await get(host, '/', { 'user-agent': 'curl/8.5.0' })).status, ua);
     assert.equal((await get('', '/robots.txt', { 'user-agent': ua })).status, 200, 'the rules stay readable');
   }
   // Attack tools, browsers and fetches on behalf of a person come in.
@@ -645,7 +651,7 @@ test('the rich targets repeat exactly, stay in the domain and complete nothing',
     const label = wideOf(role), auth = sign(label, '10.0.11.2'), queue = ['/', start[role], '/api/users', '/api/groups', '/api/search?q=password', '/api/segments', '/v1/accounts', '/nope'], seen = new Set(queue);
     let tokens = 0, ok = 0;
     for (let i = 0; i < 70 && queue.length; i++) {
-      const p = queue.shift(), a = await get(label, p, auth), b = await get(label, p, auth), strip = (r) => r.text.replaceAll(r.headers['x-request-id'], '');
+      const p = queue.shift(), a = await get(label, p, auth), b = await get(label, p, auth), strip = (r) => r.text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '');
       assert.equal(strip(a), strip(b), `${label}${p} changed`);
       assert.ok(a.status < 500, p);
       assert.doesNotMatch(a.text, /undefined|NaN|\[object/, p);

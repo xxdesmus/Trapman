@@ -10,14 +10,10 @@ import { makeCookie } from './cookie.js';
 import { anyOrigin } from './flaws.js';
 import { serverPage } from './variety.js';
 
-// Search engines and AI indexes, by the name they give. Fetches that a person asks
-// an assistant for (ChatGPT-User, Claude-User) are not here: that can be a visitor.
-const CRAWLERS = new RegExp([
-  'googlebot', 'googleother', 'bingbot', 'duckduckbot', 'duckassistbot', 'applebot', 'yandexbot', 'baiduspider', 'slurp', 'petalbot', 'seznambot', 'sogou',
-  'gptbot', 'oai-searchbot', 'claudebot', 'claude-searchbot', 'perplexitybot', 'amazonbot', 'bytespider', 'meta-externalagent', 'ccbot', 'youbot',
-].join('|'), 'i');
 const MAX_BODY = 64 * 1024;
 const METHODS = new Set(['GET', 'HEAD', 'POST', 'OPTIONS']);
+// Files on disk: a server names their version and lets them be kept a day.
+const STATIC = /^\/(?:assets\/.+|favicon\.ico|sitemap\.xml|robots\.txt)$/;
 
 // Some proxies name the port as well: 192.0.2.1:4711 or [2001:db8::1]:4711.
 const withoutPort = (ip) => ip.replace(/^\[([0-9a-f:.]+)\](?::\d{1,5})?$/i, '$1').replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d{1,5}$/, '$1');
@@ -147,18 +143,20 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     const searched = () => techniquesOf(looked);
     const alarming = () => (firewall.on && techniques.includes('Path traversal') && stepsUp(looked) ? techniques.filter((t) => t !== 'Path traversal') : techniques);
     let techniques = [];
-    const v = world.vary, robots = path === '/robots.txt' ? (v && host ? v.robots(host.label) : 'User-agent: *\nDisallow: /\n') : null;
+    // Search engines are kept out by the rules of the website, which only it has, and
+    // by a header. Whoever asks gets the same answer: a status that turns on the name a
+    // client gives is seen with a single request.
+    const v = world.vary, robots = path === '/robots.txt' && host ? (v ? v.robots(host.label) : host.role === 'portal' && !bare ? 'User-agent: *\nDisallow: /\n' : null) : null;
     // Said by the web server in front, before any of the systems is asked.
-    const server = (status, other) => (v ? { ...other, ...serverPage(status), server: true } : { status, ...other });
+    const server = (status, other) => (v ? { ...other, ...serverPage(status), server: true } : { status, ...other, server: true });
     const free = cfg.allow.has(ip) || allowance(key, started);
     if (cfg.allow.has(ip)) out = { status: 200, type: 'text/plain', body: 'ok\n', skip: true };
     else if (!free) out = server(429, { type: 'text/plain', body: 'Too many requests\n', headers: { 'Retry-After': '3' } });
     // Since HTTP/1.1 a request has to name its host, or the web server turns it away.
     else if (req.headers.host === undefined && req.httpVersion === '1.1') out = server(400, { type: 'text/plain', body: 'Bad request\n', headers: { Connection: 'close' } });
     else if (tooBig) out = server(413, { type: 'text/plain', body: 'Payload too large\n' });
-    else if (robots) out = { status: 200, type: 'text/plain', body: robots };
     else if (!host) out = server(404, { type: 'text/plain', body: `No service for this name. Reference ${requestId}\n` });
-    else if (CRAWLERS.test(req.headers['user-agent'] || '')) out = server(404, { type: 'text/plain', body: 'Not found\n' });
+    else if (robots) out = { status: 200, type: 'text/plain', body: robots };
     else if (!v && req.method === 'OPTIONS') out = { status: 204, type: 'text/plain', body: '', headers: { Allow: 'GET, HEAD, POST, OPTIONS' } };
     else if (!v && !METHODS.has(req.method)) out = { status: 405, type: 'application/json', body: `${JSON.stringify({ error: 'method_not_allowed', request_id: requestId })}\n`, headers: { Allow: 'GET, HEAD, POST, OPTIONS' } };
     else {
@@ -184,7 +182,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
         page = adapt.on && req.method === 'GET' && out.status === 200 && !!pageKind(out);
       }
       if (!issuer && !leaks.length && path !== '/v1/auth/guest' && firewall.blocks({ sid, label: host.label, techniques: alarming(), ts: started })) {
-        out = { ...blockPage(requestId), ...(v ? { server: true } : {}) }; blocked = true; page = false; fresh = null; puzzle = null;
+        out = { ...blockPage(requestId), server: true }; blocked = true; page = false; fresh = null; puzzle = null;
         reveals.length = 0;
       }
     }
@@ -195,29 +193,43 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     // Short, random and unrelated to the page size: slow answers that grow with
     // their length are how a generated site is recognised.
     // Some machines are slower than others, and stay so.
-    const pace = world.compact && host ? 0.15 + world.int(100, 'speed', host.label) / 100 : 1;
-    if (cfg.delayMs > 0 && free) await new Promise((r) => setTimeout(r, 15 + (pace < 1 ? cfg.delayMs * pace * 0.4 : 0) + Math.random() * cfg.delayMs * pace));
-    // In a company of real size every system has headers of its own, and the web server in front none.
-    const own = v && host && !out.server ? world.tokens : null, html = /^text\/html/.test(out.type);
+    // A little more for a longer answer, and a little by the path, as a file on disk comes
+    // quicker than a query, always the same for one path; both far less than the chance
+    // part, which has to stay the larger one.
+    const pace = host ? (world.compact ? 0.15 + world.int(100, 'speed', host.label) / 100 : 0.7 + world.int(60, 'speed', host.label) / 100) : 1;
+    const work = host ? cfg.delayMs * pace * 0.25 * world.int(100, 'path-speed', host.label, path) / 100 : 0;
+    if (cfg.delayMs > 0 && free) await new Promise((r) => setTimeout(r, 15 + (pace < 1 ? cfg.delayMs * pace * 0.4 : 0) + Math.random() * cfg.delayMs * pace + work + cfg.delayMs * 0.1 * Math.min(1, out.body.length / 16384)));
+    // Every system has headers of the framework it is written in, and the web server in front none.
+    const own = host && !out.server ? (v ? world.tokens : world.looks) : null, html = /^text\/html/.test(out.type);
     const quiet = own && html && own.inPage(host.label) && out.body.includes('<head>');
     const body = Buffer.from(quiet ? out.body.replace('<head>', '<head><meta name="robots" content="noindex,nofollow">') : out.body);
+    // What lies on disk has a version, and whoever has it already is told so.
+    const still = out.status === 200 && STATIC.test(path) && !out.server;
+    const tag = still && `"${world.hex(16, 'etag', body.toString('latin1'))}"`, since = Date.parse(req.headers['if-modified-since'] || '');
+    // Only a read can be answered with "you have it already": a POST always gets its answer.
+    const unchanged = still && (req.method === 'GET' || req.method === 'HEAD') && (req.headers['if-none-match'] ? req.headers['if-none-match'].split(/\s*,\s*/).some((t) => t === tag || t === `W/${tag}` || t === '*') : since >= world.epoch);
     if (!res.destroyed) {
       // Every answer of a host carries the same set of headers, errors included.
-      // Only a visitor that already has a session gets no new cookie.
+      // A cookie comes with what the application itself answers, a page, its data or a login,
+      // as a framework sets it, and never twice: not with an answer to OPTIONS, which the
+      // framework leaves to its router, nor with a file on disk, whatever their status.
       // One web server stands in front of all; what is behind it may differ.
-      const label = host?.label ?? 'www', set = session || out.server ? null : cookie.issue(sid, label);
-      res.writeHead(out.status, out.says ?? STATUS_CODES[out.status], {
+      const shown = req.method !== 'OPTIONS' && out.status < 300 && out.status !== 204 && body.length;
+      const label = host?.label ?? 'www', set = session || !own || still || !(shown || (host.role === 'portal' && path === '/login' && req.method !== 'OPTIONS')) ? null : cookie.issue(sid, label);
+      res.writeHead(unchanged ? 304 : out.status, unchanged ? STATUS_CODES[304] : out.says ?? STATUS_CODES[out.status], {
         Server: 'nginx',
-        ...(v ? {} : { 'X-Powered-By': 'Express', 'X-Request-Id': requestId, 'X-Robots-Tag': 'noindex, nofollow' }),
         ...(set ? { 'Set-Cookie': set } : {}), ...cors,
-        ...(v ? own?.headers(host.label, requestId) : { 'Cache-Control': 'no-store' }),
-        ...(own && html && !quiet ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}), 'Content-Type': out.type,
-        ...(out.status === 204 ? {} : { 'Content-Length': body.length }), ...out.headers,
+        ...own?.headers(host.label, requestId),
+        ...(own && (html || !v) && !quiet ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}),
+        ...(still ? { 'Cache-Control': 'public, max-age=86400', ETag: tag, 'Last-Modified': new Date(world.epoch).toUTCString() } : {}),
+        ...(unchanged ? {} : { 'Content-Type': out.type, ...(out.status === 204 ? {} : { 'Content-Length': body.length }) }), ...out.headers,
         ...(tooBig ? { Connection: 'close' } : {}),
       });
-      res.end(req.method === 'HEAD' || out.status === 204 ? undefined : body);
+      res.end(req.method === 'HEAD' || out.status === 204 || unchanged ? undefined : body);
       if (tooBig) res.once('finish', () => req.destroy());
     }
+    // What is written down is what went out: a 304 is a 304 of no bytes.
+    const status = unchanged ? 304 : out.status, bytes = req.method === 'HEAD' || unchanged ? 0 : body.length;
     if (out.skip) return;
     // Whoever is far too fast is counted, not written down line by line.
     const bucket = buckets.get(key), { ts: told = 0, n = 0 } = bucket?.quiet ?? {};
@@ -232,7 +244,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     const ev = {
       rid: requestId, fp, ...(trace ? { trace } : {}), ...(said ? { said } : {}),
       ts: started, sid, ip: key, ua, method: req.method,
-      host: host ? host.label : null, ...(host && (!host.entry || host.opened) ? { theme: world.theme(host.label) } : {}), path: path.slice(0, 300), status: out.status, bytes: req.method === 'HEAD' ? 0 : body.length,
+      host: host ? host.label : null, ...(host && (!host.entry || host.opened) ? { theme: world.theme(host.label) } : {}), path: path.slice(0, 300), status, bytes,
       auth: !!issuer, ...(more ? { more } : {}), ...(issuer ? { issuer } : {}), ...(reveals.length ? { reveals } : {}), ...(leaks.length ? { leaks } : {}),
       ...(techniques.length ? { techniques } : {}), ...(params.length ? { params } : {}), ...(id ? { id: Number(id) } : {}),
       ...(host ? {} : { name: String(req.headers.host || '').slice(0, 80) }),
@@ -245,7 +257,7 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
       for (let i = 0; i < req.rawHeaders.length; i += 2) headers.push([req.rawHeaders[i], censor.header(req.rawHeaders[i].toLowerCase(), req.rawHeaders[i + 1]).slice(0, 2000)]);
       capture.record({
         ts: started, rid: requestId, sid, ip, port: socket.remotePort, conn: socket.trapConn, nth: socket.trapCount, http: req.httpVersion, method: req.method,
-        target: censor.text(req.url, login).slice(0, 8192), headers, host: host ? host.label : null, status: out.status, bytes: body.length, ms: Date.now() - started, fp,
+        target: censor.text(req.url, login).slice(0, 8192), headers, host: host ? host.label : null, status, bytes, ms: Date.now() - started, fp,
         ...(sent ? { body: censor.body(sent, login) } : {}), ...(tooBig ? { tooBig: true } : {}), ...(techniques.length ? { techniques } : {}),
       });
     }

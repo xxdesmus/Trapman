@@ -124,9 +124,16 @@ echo "== nginx"
 # The edge header hands on what only the first server sees: the connection and
 # what the client offered for TLS, which tells tools apart. A client cannot set it.
 cat > /etc/nginx/sites-available/trapman <<EOF
+# The certificate comes by DNS, so port 80 has nothing to serve but the way to https.
 server {
   listen 80 default_server;
   listen [::]:80 default_server;
+  server_name $domain *.$domain;
+  server_tokens off;
+  access_log off;
+  return 301 https://\$host\$request_uri;
+}
+server {
   listen 443 ssl http2 default_server;
   listen [::]:443 ssl http2 default_server;
   server_name $domain *.$domain;
@@ -134,6 +141,10 @@ server {
   ssl_certificate_key /etc/letsencrypt/live/$domain/privkey.pem;
   server_tokens off;
   access_log off;
+  add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+  gzip_vary on;
+  gzip_proxied any;
+  gzip_types text/plain text/css text/xml application/json application/javascript application/xml;
   client_max_body_size 1m;
   underscores_in_headers on;
   ignore_invalid_headers off;
@@ -155,11 +166,19 @@ systemctl enable -q trapman nginx
 systemctl restart trapman nginx
 
 echo "== Check"
+# While it reads its log back after a restart, Trapman answers 503 with Retry-After on
+# purpose; on a large log that takes minutes. That answer means it runs, so it passes.
 ok=
-for _ in $(seq 30); do
-  if curl -fsS --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/v1/status" 2>/dev/null; then ok=1; break; fi
-  sleep 1
+for _ in $(seq 60); do
+  code=$(curl -sS -o /dev/null -D /tmp/trapman-check.$$ -w '%{http_code}' --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/v1/status" 2>/dev/null) || code=
+  case $code in
+    2??) ok=1 ;;
+    503) grep -qi '^retry-after:' /tmp/trapman-check.$$ && { ok=1; echo "Trapman is up and still reading its log back; it answers once that is done."; } ;;
+  esac
+  [ -n "$ok" ] && break
+  sleep 2
 done
+rm -f /tmp/trapman-check.$$
 [ -n "$ok" ] || { journalctl -u trapman -n 20 --no-pager; die "Trapman does not answer through nginx"; }
 if runuser -u trapman -- true && systemd-run --quiet --wait --pipe -p User=trapman -p IPAddressDeny=any -p IPAddressAllow=localhost curl -s -m 5 -o /dev/null https://deb.nodesource.com; then
   die "outgoing traffic is not blocked on this kernel"
@@ -167,6 +186,8 @@ fi
 free -m | sed -n 1,3p
 echo
 portal=$(sed -n 's/^TRAP_PORTAL=//p' "$ENV")
-if [ ! -f "$APP/data/dashboard-token" ]; then node src/token.js; else echo "The dashboard token is kept. For a new one: cd $APP && sudo node src/token.js"; fi
+# The token below is a credential: whoever has it reads every capture. It is shown once
+# and only its hash is kept; keep it out of shared terminals, logs and tickets.
+if [ ! -f "$APP/data/dashboard-token" ]; then echo "SENSITIVE: the next line is the dashboard credential. Store it in a password manager; do not paste it into logs or chat."; node src/token.js; else echo "The dashboard token is kept. For a new one: cd $APP && sudo node src/token.js"; fi
 echo "Dashboard: ssh -L 9091:127.0.0.1:9091 user@this-server, then http://localhost:9091"
 echo "Ready: https://${portal:+$portal.}$domain (once DNS points here). Outgoing traffic of Trapman is blocked."

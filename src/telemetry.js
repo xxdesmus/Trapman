@@ -475,13 +475,26 @@ export class Telemetry {
       this.useReplay(await this.readLog(end, also));
     } finally { this.missed = null; }
   }
+  // One pass over the log: a run found on the way only begins where nothing was counted yet, so it is
+  // added as it comes. Only one that starts before a request already counted splits what was counted,
+  // and then the numbers are read once more with every run known.
   async readLog(end, also, mark = null) {
-    const marks = [];
-    for await (const ev of this.lines(end)) if (ev.run) marks.push(ev.run);
+    const marks = [], next = new Telemetry({ dir: null, maxLogBytes: 0, origins: this.origins });
+    next.reset(mark ? [mark] : []);
+    let split = false;
+    for await (const ev of this.lines(end)) {
+      also?.(ev);
+      if (ev.run) {
+        marks.push(ev.run);
+        if (ev.run.from <= next.latest) split = true;
+        else if (!split) { next.runs.push({ ...ev.run, stats: new Stats(this.origins, next.all) }); next.runs.sort((a, b) => a.from - b.from); }
+      }
+      if (ev.sid && !split) next.apply(ev);
+    }
+    if (!split) return next;
     if (mark) marks.push(mark);
-    const next = new Telemetry({ dir: null, maxLogBytes: 0, origins: this.origins });
-    next.reset(marks);
-    for await (const ev of this.lines(end)) { also?.(ev); if (ev.sid) next.apply(ev); }
+    next.reset(marks); next.latest = 0;
+    for await (const ev of this.lines(end)) if (ev.sid) next.apply(ev);
     return next;
   }
   useReplay(next) {

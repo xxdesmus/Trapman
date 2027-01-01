@@ -207,7 +207,7 @@ export function makeServices(world, adapt = null) {
     if (path === '/v1/auth/guest') {
       // Documented as POST, but crawlers follow the link with GET: they get one too.
       if (!ctx.host.entry) return forbidden(ctx, 'service-token');
-      return json({ access_token: V ? world.tokens.guest(label, ctx.sid, ctx.now ?? world.epoch) : world.cred(label, ctx.sid), token_type: 'bearer', scope: 'guest documents:read', expires_in: 86400 });
+      return json({ access_token: world.guest(label, ctx.sid, ctx.now ?? world.epoch), token_type: 'bearer', scope: 'guest documents:read', expires_in: 86400 });
     }
     if (!path.startsWith('/v1/')) return null;
     if (!ctx.auth) return denied(ctx, 'Bearer token required');
@@ -580,15 +580,17 @@ export function makeServices(world, adapt = null) {
     if (V) { const to = `${c.url}${START[c.label.split('-')[0]]}`; return { status: 301, type: 'text/html', body: `<html>\r\n<head><title>301 Moved Permanently</title></head>\r\n<body>\r\n<center><h1>301 Moved Permanently</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n`, headers: { Location: to } }; }
     return json({ resource: path, state: 'deprecated', replaced_by: `${c.url}${START[c.label.split('-')[0]]}`, see_also: START[host.role] });
   }
+  // Every page links the stylesheet, and any system can show one (a test page left over,
+  // a folder listing that names site.css), so every system that answers at all has it.
   const CSS = { status: 200, type: 'text/css', body: 'body{font:16px/1.5 sans-serif;max-width:56rem;margin:2rem auto;color:#223}nav a{margin-right:1rem}\n' };
   // Small weaknesses fill in only where a host has nothing of its own to say.
   const puzzles = makePuzzles(world, { json, page, link, known, sealed, num, esc, denied });
   const flaw = makeFlaws(world, { json, page, link, list, num, known, sealed, esc, nav, sources: () => ['app', code.about('git', 'web/portal').noun].map((f) => `../src/${f}.ts`) });
   const answer = (ctx) => {
-    if (ctx.path === '/assets/site.css') return V ? { ...CSS, body: V.css(ctx.host.label) } : CSS;
     // Switches, access points and printers have nothing to give, whatever is asked.
     if (V && Object.hasOwn(GEAR, ctx.host.role)) return { status: 403, ...V.gear(ctx.host.label, GEAR[ctx.host.role]) };
     if (Object.hasOwn(GEAR, ctx.host.role)) return json({ device: ctx.host.label, type: GEAR[ctx.host.role], error: 'forbidden', message: 'Management access only from the management network', request_id: ctx.requestId }, 403);
+    if (ctx.path === '/assets/site.css') return V ? { ...CSS, body: V.css(ctx.host.label) } : CSS;
     const own = puzzles.answer(ctx) || services[ctx.host.role](ctx) || (V ? null : guessed(ctx));
     const out = own && own.status !== 404 ? own : flaw(ctx) || own || (V && guessed(ctx)) || notFound(ctx);
     const told = adapt ? adapt.post(ctx, out, known, handoverOf) : out;
