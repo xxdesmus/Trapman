@@ -3,6 +3,7 @@
 //   - a POST never returns an id that could later not be read back
 //   - no final prize: tokens open one more service, never an admin role or a shell
 //   - every address handed out stays inside the maze's own domain
+import { createHash } from 'node:crypto';
 import { makeEstate } from './estate.js';
 import { makeFlaws } from './flaws.js';
 import { GEAR } from './company.js';
@@ -17,7 +18,7 @@ const xml = (body, status = 200) => ({ status, type: 'application/xml', body: `<
 const page = (title, body, status = 200) => ({
   status, type: 'text/html; charset=utf-8',
   body: `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/favicon.ico" sizes="16x16"><link rel="stylesheet" href="/assets/site.css"></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="icon" href="/favicon.ico" sizes="16x16"><link rel="stylesheet" href="/assets/site.css?v=${CSS_VERSION}"></head>
 <body>${body}</body></html>
 `,
 });
@@ -91,6 +92,10 @@ footer.site .legal{border-top:1px solid rgba(255,255,255,.16);padding-top:1.1rem
   .wrap{padding:0 1rem}
 }
 `;
+// The stylesheet is served with a day of cache, so its URL has to change when its
+// contents do: a browser that kept the old one would show the site unstyled for a day.
+// The version is the first six hex of the sheet's own hash.
+const CSS_VERSION = createHash('sha256').update(STYLESHEET).digest('hex').slice(0, 6);
 const list = (items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
 const num = (v, def, max) => (/^\d{1,9}$/.test(v ?? '') ? Math.min(Number(v), max) : def);
 // Pages count from 1, whatever is asked.
@@ -124,7 +129,11 @@ export function makeServices(world, adapt = null) {
     '/wallets': 'crypto', '/treasury': 'crypto', '/payouts': 'cards', '/checkout': 'cards', '/payments': 'cards', '/payroll': 'payroll', '/hr': 'payroll',
     '/releases': 'signing', '/downloads': 'signing', '/customers': 'customers', '/export': 'customers', '/crm': 'customers',
   };
-  const PAGES = ['/', '/services', profile.lookup.path, '/news', '/developers', '/login', '/downloads', '/payouts'];
+  // What a sitemap lists: the pages the site itself links, and nothing else. The tool
+  // fronts (/downloads, /payouts, ...) are not linked from any page and do not belong in
+  // a company's own map of itself: a real sitemap names Home, Services, the lookup, News,
+  // Developers, Login and Register.
+  const PAGES = ['/', '/services', profile.lookup.path, '/news', '/developers', '/login', '/register'];
   const redirect = (to) => ({ status: 302, type: 'text/plain; charset=utf-8', body: `Moved to ${to}\n`, headers: { Location: to } });
   const FRONTS = { '/mail': 'mail', '/webmail': 'mail', '/sso': 'sso', '/auth': 'sso', '/admin': 'sso', '/vpn': 'vpn', '/network': 'netbox', '/banking': 'pay' };
   const INTRANET = [['netbox', 'Network inventory'], ['sso', 'Directory'], ['mail', 'Mail archive'], ['pay', 'Payment gateway'], ['vpn', 'Remote access'], ['db', 'Database console'], ['git', 'Source'], ['ci', 'Builds'], ['metrics', 'Dashboards']];
