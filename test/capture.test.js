@@ -10,7 +10,7 @@ import { makeCensor } from '../src/capture.js';
 const apps = [], censors = [];
 before(async () => {
   for (const compact of ['', '1']) {
-    const app = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'trapman-')), TRAP_COMPACT: compact }), 'a-secret-for-the-tests-0123456789abcdef');
+    const app = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'traphouse-')), TRAP_COMPACT: compact }), 'a-secret-for-the-tests-0123456789abcdef');
     apps.push(app); censors.push(makeCensor(app.world));
   }
 });

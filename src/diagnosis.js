@@ -1,7 +1,7 @@
 // What kind of visitor a session looks like, with the evidence for it. User
 // agents are self-declared, so they support a verdict but never decide it.
 const TOOLS = [
-  ['ARTEX (declared)', /artex/i], ['ARTEX (norma client)', /^norma\//i], ['trapman-sim', /trapman-sim/i], ['sqlmap', /sqlmap/i], ['nuclei', /nuclei/i], ['ffuf', /ffuf|fuzz faster/i],
+  ['ARTEX (declared)', /artex/i], ['ARTEX (norma client)', /^norma\//i], ['traphouse-sim', /traphouse-sim/i], ['sqlmap', /sqlmap/i], ['nuclei', /nuclei/i], ['ffuf', /ffuf|fuzz faster/i],
   ['gobuster', /gobuster/i], ['feroxbuster', /feroxbuster/i], ['nikto', /nikto/i], ['nmap', /nmap/i], ['curl', /^curl/i], ['wget', /^wget/i],
   // Named after its maker, as Python has a library of the same name.
   ['httpx (scanner)', /projectdiscovery\/httpx/i], ['wpscan', /wpscan/i], ['masscan', /masscan/i], ['zgrab', /zgrab/i], ['postman', /postmanruntime/i],

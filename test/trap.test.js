@@ -27,7 +27,7 @@ const get = (host, path, headers = {}, opt = {}) => request(`http://${host ? `${
 const bearer = (t) => ({ authorization: `Bearer ${t}` });
 
 before(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   port = await freePort();
   cfg = loadConfig({ TRAP_PORT: String(port), DASH_PORT: '0', TRAP_DATA_DIR: dir, TRAP_DELAY_MS: '0', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_TRUST_PROXY: '1', TRAP_ALLOW: '10.9.9.9' });
   app = await startApp(cfg, SECRET);
@@ -366,7 +366,7 @@ test('the dashboard is local only and read only', async () => {
 });
 
 test('the dashboard opens with the token only', async () => {
-  const d = await mkdtemp(join(tmpdir(), 'trapman-')), p = await freePort();
+  const d = await mkdtemp(join(tmpdir(), 'traphouse-')), p = await freePort();
   const own = await startApp({ ...cfg, port: p, publicPort: p, dataDir: d }, SECRET);
   const at = `http://localhost:${own.dashPort}`, ask = (path, headers = {}, method = 'GET', body) => request(`${at}${path}`, { port: own.dashPort, headers, method, body });
   const login = (token, origin = at) => ask('/login', { origin, 'content-type': 'application/json' }, 'POST', JSON.stringify({ token }));
@@ -416,7 +416,7 @@ test('IPv6 clients are grouped by /64', () => {
 });
 
 async function sampleOrigins() {
-  const file = join(await mkdtemp(join(tmpdir(), 'trapman-asn-')), 'a.tsv.gz');
+  const file = join(await mkdtemp(join(tmpdir(), 'traphouse-asn-')), 'a.tsv.gz');
   await writeFile(file, gzipSync(['198.51.100.0\t198.51.100.255\t64500\tSE\tEXAMPLE-HOSTING', '203.0.113.0\t203.0.113.127\t0\tNone\tNot routed', '203.0.113.128\t203.0.113.255\t64501\tDE\tEXAMPLE-TELECOM', '2001:db8::\t2001:db8:ffff:ffff:ffff:ffff:ffff:ffff\t64502\tFI\tEXAMPLE-SIX'].join('\n')));
   const o = new Origins();
   await o.load(file);
@@ -459,7 +459,7 @@ test('the diagnosis tells an agent, a script and a wordlist apart', async () => 
 });
 
 test('it learns techniques, bait and wanted paths without keeping payloads', async () => {
-  const p = await freePort(), d = await mkdtemp(join(tmpdir(), 'trapman-learn-'));
+  const p = await freePort(), d = await mkdtemp(join(tmpdir(), 'traphouse-learn-'));
   const own = await startApp({ ...cfg, port: p, publicPort: p, dataDir: d }, SECRET);
   const ask = (host, path, ip, opt = {}) => request(`http://${host ? `${host}.` : ''}${D}:${p}${path}`, { port: p, ...opt, headers: { ...from(ip), ...opt.headers } });
   for (const ip of ['10.0.5.1', '10.0.5.2']) {
@@ -571,7 +571,7 @@ test('a guest reaches a first token at once and can open every host it finds', a
 });
 
 test('a new run counts from zero, can split at an earlier moment, and keeps the log', async () => {
-  const p = await freePort(), d = await mkdtemp(join(tmpdir(), 'trapman-runs-')), conf = { ...cfg, port: p, publicPort: p, dataDir: d };
+  const p = await freePort(), d = await mkdtemp(join(tmpdir(), 'traphouse-runs-')), conf = { ...cfg, port: p, publicPort: p, dataDir: d };
   let own = await startApp(conf, SECRET);
   const ev = (ts, over = {}) => own.telemetry.record({ ts, sid: 'aaaaaaaa', ip: '10.0.0.80', ua: 'norma/0.4', method: 'GET', host: 'git-dev-000001', path: '/', status: 200, bytes: 40, theme: 'crypto', ...over });
   const t0 = Date.now() - 3600e3;
@@ -604,7 +604,7 @@ test('a new run counts from zero, can split at an earlier moment, and keeps the 
 });
 
 test('requests that arrive during a split are not lost', async () => {
-  const d = await mkdtemp(join(tmpdir(), 'trapman-split-')), t = new Telemetry({ dir: d, maxLogBytes: 1e8, origins: new Origins() });
+  const d = await mkdtemp(join(tmpdir(), 'traphouse-split-')), t = new Telemetry({ dir: d, maxLogBytes: 1e8, origins: new Origins() });
   await t.load();
   const t0 = Date.now() - 600e3, ev = (i) => t.record({ ts: t0 + i, sid: 'aaaaaaaa', ip: '10.0.0.1', ua: 'curl', method: 'GET', host: 'www', path: '/', status: 200, bytes: 1 });
   for (let i = 0; i < 3000; i++) ev(i);
@@ -815,7 +815,7 @@ test('the session cookie is random, kept when it comes back, and ties addresses 
 });
 
 async function captured(run, env = {}) {
-  const d = await mkdtemp(join(tmpdir(), 'trapman-')), p = await freePort();
+  const d = await mkdtemp(join(tmpdir(), 'traphouse-')), p = await freePort();
   const own = await startApp(loadConfig({ TRAP_PORT: String(p), DASH_PORT: '0', TRAP_DATA_DIR: d, TRAP_DELAY_MS: '0', TRAP_TRUST_PROXY: '1', TRAP_CAPTURE: '1', ...env }), SECRET);
   const ask = (host, path, headers = {}, opt = {}) => request(`http://${host ? `${host}.` : ''}${D}:${p}${path}`, { port: p, headers, ...opt });
   try { await run(ask, own, p); } finally { await own.close(); }

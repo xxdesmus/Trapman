@@ -305,7 +305,7 @@ test('GraphQL reads the question', () => {
 });
 
 test('the log is readable by its owner only, also one from an older version', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, 'events.jsonl'), mode = async () => (await stat(file)).mode & 0o777, posix = process.platform !== 'win32';
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, 'events.jsonl'), mode = async () => (await stat(file)).mode & 0o777, posix = process.platform !== 'win32';
   const t = new Telemetry({ dir, maxLogBytes: 1e6, origins: new Origins() }), line = { ts: 1, sid: 'a', ip: '10.2.3.1', ua: '', method: 'GET', host: 'www', path: '/', status: 200, bytes: 1 };
   await t.load(); t.record(line); await t.writing;
   if (posix) assert.equal(await mode(), 0o600);

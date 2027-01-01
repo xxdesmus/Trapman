@@ -5,7 +5,7 @@
 # and settings are moved to a folder of their own, and the script says how to go back.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP=/opt/trapman ENV=/etc/trapman.env
+APP=/opt/traphouse ENV=/etc/traphouse.env
 die() { echo "Stopped: $*" >&2; exit 1; }
 # Three random letters for the tokens. shr and ctk mean something else in the maze.
 letters() {
@@ -51,27 +51,27 @@ answers() {
 back() {
   trap - ERR INT TERM
   echo "That failed. Putting the old data back." >&2
-  systemctl stop trapman || true
+  systemctl stop traphouse || true
   if [ -d "$OLD" ]; then
     [ ! -e "$APP/data" ] || mv "$APP/data" "$OLD-failed"
-    [ ! -f "$OLD/trapman.env" ] || cp -p "$OLD/trapman.env" "$ENV"
+    [ ! -f "$OLD/traphouse.env" ] || cp -p "$OLD/traphouse.env" "$ENV"
     mv "$OLD" "$APP/data"
   fi
-  systemctl start trapman || true
+  systemctl start traphouse || true
   if answers; then die "the old network is running again, nothing is lost"; fi
-  journalctl -u trapman -n 20 --no-pager || true
-  die "Trapman does not answer. The old data is in $APP/data"
+  journalctl -u traphouse -n 20 --no-pager || true
+  die "Traphouse does not answer. The old data is in $APP/data"
 }
 trap back ERR INT TERM
 
-systemctl stop trapman
+systemctl stop traphouse
 mv "$APP/data" "$OLD"
-cp -p "$ENV" "$OLD/trapman.env"
-install -d -o trapman -g trapman -m 700 "$APP/data"
+cp -p "$ENV" "$OLD/traphouse.env"
+install -d -o traphouse -g traphouse -m 700 "$APP/data"
 for f in ip2asn-combined.tsv.gz dashboard-token; do [ ! -f "$OLD/$f" ] || cp -p "$OLD/$f" "$APP/data/"; done
 # The newest date in the maze is today, as on a new server.
 sed -i -e "s/^TRAP_COMPANY=.*/TRAP_COMPANY=\"$new_company\"/" -e "s/^TRAP_TOKEN_PREFIX=.*/TRAP_TOKEN_PREFIX=$new_prefix/" -e "s/^TRAP_EPOCH=.*/TRAP_EPOCH=$(date -u +%F)/" "$ENV"
-systemctl start trapman
+systemctl start traphouse
 answers || back
 [ -s "$APP/data/secret" ] && ! cmp -s "$APP/data/secret" "$OLD/secret" || back
 trap - ERR INT TERM
@@ -79,4 +79,4 @@ trap - ERR INT TERM
 echo
 echo "Ready: $new_company has a new network at $domain."
 echo "The old one is in $OLD. To go back to it:"
-echo "  sudo sh -ec 'systemctl stop trapman; mv $APP/data $OLD-new; cp -p $OLD/trapman.env $ENV; mv $OLD $APP/data; systemctl start trapman'"
+echo "  sudo sh -ec 'systemctl stop traphouse; mv $APP/data $OLD-new; cp -p $OLD/traphouse.env $ENV; mv $OLD $APP/data; systemctl start traphouse'"

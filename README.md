@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/banner.svg" alt="Trapman: each clue opens one more service, without end" width="100%"></p>
+<p align="center"><img src="docs/banner.svg" alt="Traphouse: each clue opens one more service, without end" width="100%"></p>
 
-# Trapman
+# Traphouse
 
 **An endless honeypot maze for AI attack agents** such as ARTEX. Technically it is a
 deterministic, low-interaction honeynet that works as a tarpit: there is no shell and no real system behind it, and
@@ -30,7 +30,7 @@ A real agent finding its way in, drawn from the visitor log with invented names.
 ## Quick start
 
 ```bash
-git clone https://github.com/colombo-77/trapman.git && cd trapman
+git clone https://github.com/colombo-77/Traphouse.git && cd traphouse
 ```
 
 ```bash
@@ -55,7 +55,7 @@ docker compose up --build
 The container shows no token in its log. Make one for the dashboard from a second terminal:
 
 ```bash
-docker compose exec trapman node src/token.js
+docker compose exec traphouse node src/token.js
 ```
 
 ## How it works
@@ -226,19 +226,19 @@ Some marks stay. A locked host still says where its token is written down, or an
 that read the same page see different tokens, which is how they are tied together.
 
 The setting gives every host another name and changes the tokens. Turn it on only together with a new secret and an
-empty log: on a server set `TRAP_COMPACT=1` in `/etc/trapman.env`, then run `deploy/reset.sh`.
+empty log: on a server set `TRAP_COMPACT=1` in `/etc/traphouse.env`, then run `deploy/reset.sh`.
 
 ## Dashboard
 
 ### Signing in
 
 The dashboard asks for a random token. The first `npm start` in a terminal shows one, and so does `deploy/setup.sh`. Paste
-it once; the browser stays signed in for 30 days. To make a new one, in the folder of Trapman:
+it once; the browser stays signed in for 30 days. To make a new one, in the folder of Traphouse:
 
 ```bash
 npm run token                                              # on your own machine
-cd /opt/trapman && sudo node src/token.js                  # on a server set up with deploy/setup.sh
-docker compose exec trapman node src/token.js              # in the container
+cd /opt/traphouse && sudo node src/token.js                  # on a server set up with deploy/setup.sh
+docker compose exec traphouse node src/token.js              # in the container
 ```
 
 A new token works at once, without a restart, and signs everybody out. Only a hash of it is stored, in
@@ -315,7 +315,7 @@ On a LAN the origin shows as "Local network". Networks and countries appear once
 ## Deploy on a server with Cloudflare
 
 `deploy/setup.sh` sets up a fresh Debian 12+ or Ubuntu 22.04+ server that has nothing else on it: nginx with a
-wildcard certificate, Trapman on loopback with no way out, a memory cap that suits 1 GB, and full capture on.
+wildcard certificate, Traphouse on loopback with no way out, a memory cap that suits 1 GB, and full capture on.
 Cloudflare holds the DNS of the domain. `example.com` stands for your own spare domain below.
 
 ```mermaid
@@ -323,7 +323,7 @@ flowchart LR
   V([Visitor]) -. "1. look up name" .-> CF["Cloudflare DNS"]
   V -- "2. HTTPS to *.example.com" --> N
   subgraph S["Your server"]
-    N["nginx :443<br>wildcard certificate"] --> T["Trapman<br>127.0.0.1:8088"]
+    N["nginx :443<br>wildcard certificate"] --> T["Traphouse<br>127.0.0.1:8088"]
     T --- D["Dashboard<br>127.0.0.1:9091"]
   end
   You([You]) -- "SSH tunnel" --> D
@@ -371,8 +371,8 @@ On the server, get the code and start the script:
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
-sudo git clone https://github.com/colombo-77/trapman.git /opt/trapman
-sudo bash /opt/trapman/deploy/setup.sh
+sudo git clone https://github.com/colombo-77/Traphouse.git /opt/traphouse
+sudo bash /opt/traphouse/deploy/setup.sh
 ```
 
 It asks for:
@@ -385,24 +385,24 @@ It asks for:
 | Is a separate landing page hosted at the domain? | `TRAP_PORTAL=app` for yes |
 | Cloudflare API token | stored for certificate renewal |
 
-The answers go to `/etc/trapman.env`. The script installs the packages and Node, gets the certificate, creates
-the `trapman` service and nginx site, and checks that the maze answers and cannot reach out. It can be run
+The answers go to `/etc/traphouse.env`. The script installs the packages and Node, gets the certificate, creates
+the `traphouse` service and nginx site, and checks that the maze answers and cannot reach out. It can be run
 again; answers, secret and log are kept.
 
 **Personal data.** The setup turns the [full capture](#full-capture) on. It stores IP addresses and what visitors send,
 and nothing deletes the files for you, so decide how long you keep them. To turn it off, set `TRAP_CAPTURE=0` in
-`/etc/trapman.env` and run `sudo systemctl restart trapman`. The files it has already written stay, and
+`/etc/traphouse.env` and run `sudo systemctl restart traphouse`. The files it has already written stay, and
 `data/events.jsonl` still records IP addresses.
 
 **Starting afresh.** The same secret always gives the same network, so a second test finds the same hosts and records.
 For a new one:
 
 ```bash
-sudo bash /opt/trapman/deploy/reset.sh
+sudo bash /opt/traphouse/deploy/reset.sh
 ```
 
 It asks for confirmation, and for another company name if you want one. The tokens get new random letters. Visitors in the trap lose their
-way and the dashboard starts at zero. Nothing is deleted: the old secret, log and captures move to `/opt/trapman-data-<date>`,
+way and the dashboard starts at zero. Nothing is deleted: the old secret, log and captures move to `/opt/traphouse-data-<date>`,
 and the script shows the command that brings them back. If the new network does not start, it brings them back itself.
 
 ### 5. Lock down and watch
@@ -415,25 +415,25 @@ setup showed:
 ssh -L 9091:127.0.0.1:9091 root@your-server
 ```
 
-Put your own scanners and testers in `TRAP_ALLOW` in `/etc/trapman.env`. For networks and countries, add the
+Put your own scanners and testers in `TRAP_ALLOW` in `/etc/traphouse.env`. For networks and countries, add the
 [address file](#where-it-comes-from-and-what-it-learns):
 
 ```bash
-sudo curl -fo /opt/trapman/data/ip2asn-combined.tsv.gz https://iptoasn.com/data/ip2asn-combined.tsv.gz
+sudo curl -fo /opt/traphouse/data/ip2asn-combined.tsv.gz https://iptoasn.com/data/ip2asn-combined.tsv.gz
 ```
 
 After either change:
 
 ```bash
-sudo systemctl restart trapman
+sudo systemctl restart traphouse
 ```
 
-Logs of the service are in `journalctl -u trapman`.
+Logs of the service are in `journalctl -u traphouse`.
 
 ### Updating
 
 ```bash
-cd /opt/trapman && sudo git pull && sudo systemctl restart trapman
+cd /opt/traphouse && sudo git pull && sudo systemctl restart traphouse
 ```
 
 Secret, log and settings stay as they are.
@@ -491,13 +491,13 @@ Visits to the landing page stay at Cloudflare and do not appear on the dashboard
 - IP addresses are personal data in the EU, and the full capture holds more than that. Look at the logging
   rules that apply to you.
 - `robots.txt` turns away search engines, and known crawlers get a 404.
-- Found a security problem in Trapman itself? Please [report it privately](https://github.com/colombo-77/trapman/security/advisories/new).
+- Found a security problem in Traphouse itself? Please [report it privately](https://github.com/colombo-77/Traphouse/security/advisories/new).
   What counts as one is in [SECURITY.md](SECURITY.md).
 
 ## Ideas for later
 
 None of this is planned, so take whatever looks like fun. Pull requests are welcome, and so are small ones.
-Questions and half-finished thoughts fit in the [Discussions](https://github.com/colombo-77/trapman/discussions).
+Questions and half-finished thoughts fit in the [Discussions](https://github.com/colombo-77/Traphouse/discussions).
 The house rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 **A bigger world**
@@ -536,7 +536,7 @@ words. Everything is invented: no real companies, people or keys. And only ever 
 
 ## Testing
 
-To see if the maze holds, we let ARTEX, an AI attack tool, loose on it, on our own server only. Trapman has nothing to do
+To see if the maze holds, we let ARTEX, an AI attack tool, loose on it, on our own server only. Traphouse has nothing to do
 with ARTEX or the people behind it, and we do not endorse it or recommend using it.
 
 ## In the news

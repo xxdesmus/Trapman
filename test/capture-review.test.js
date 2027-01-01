@@ -14,7 +14,7 @@ import { makeCensor } from '../src/capture.js';
 const SECRET = 'a-secret-for-the-tests-0123456789abcdef';
 let app, censor;
 before(async () => {
-  app = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'trapman-')) }), SECRET);
+  app = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'traphouse-')) }), SECRET);
   censor = makeCensor(app.world);
 });
 after(() => app.close());
@@ -30,7 +30,7 @@ const timed = async (input) => {
     import { startApp } from '${process.cwd()}/src/app.js';
     import { loadConfig } from '${process.cwd()}/src/config.js';
     import { makeCensor } from '${process.cwd()}/src/capture.js';
-    const app = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'trapman-')) }), '${SECRET}');
+    const app = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'traphouse-')) }), '${SECRET}');
     const c = makeCensor(app.world);
     const s = await new Promise((r) => { let b = ''; process.stdin.setEncoding('utf8'); process.stdin.on('data', (d) => b += d); process.stdin.on('end', () => r(b)); });
     const began = process.cpuUsage();

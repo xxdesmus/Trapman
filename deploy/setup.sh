@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Sets up Trapman on a fresh Debian 12+ or Ubuntu 22.04+ server that has nothing
-# else on it: nginx with a wildcard certificate in front, Trapman behind it on
+# Sets up Traphouse on a fresh Debian 12+ or Ubuntu 22.04+ server that has nothing
+# else on it: nginx with a wildcard certificate in front, Traphouse behind it on
 # loopback and without any way out. Run as root from the unpacked folder. It can
 # be run again; answers, secret and log are kept.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-APP=/opt/trapman ENV=/etc/trapman.env CF=/etc/letsencrypt/cloudflare.ini
+APP=/opt/traphouse ENV=/etc/traphouse.env CF=/etc/letsencrypt/cloudflare.ini
 die() { echo "Stopped: $*" >&2; exit 1; }
 # Three random letters for the tokens. shr and ctk mean something else in the maze.
 letters() {
@@ -83,17 +83,17 @@ if [ ! -d "/etc/letsencrypt/live/$domain" ]; then
     || die "no certificate. If the token was wrong, correct it in $CF and run this again"
 fi
 
-echo "== Trapman"
-id trapman >/dev/null 2>&1 || useradd --system --home-dir "$APP" --shell /usr/sbin/nologin trapman
+echo "== Traphouse"
+id traphouse >/dev/null 2>&1 || useradd --system --home-dir "$APP" --shell /usr/sbin/nologin traphouse
 chown -R root:root "$APP" && chmod -R u=rwX,go=rX "$APP"
-mkdir -p "$APP/data" && chown -R trapman:trapman "$APP/data" && chmod -R u=rwX,go= "$APP/data"
-cat > /etc/systemd/system/trapman.service <<EOF
+mkdir -p "$APP/data" && chown -R traphouse:traphouse "$APP/data" && chmod -R u=rwX,go= "$APP/data"
+cat > /etc/systemd/system/traphouse.service <<EOF
 [Unit]
-Description=Trapman
+Description=Traphouse
 After=network.target
 
 [Service]
-User=trapman
+User=traphouse
 WorkingDirectory=$APP
 EnvironmentFile=$ENV
 ExecStart=$(command -v node) --max-old-space-size=448 src/main.js
@@ -140,7 +140,7 @@ EOF
 echo "== nginx"
 # The edge header hands on what only the first server sees: the connection and
 # what the client offered for TLS, which tells tools apart. A client cannot set it.
-cat > /etc/nginx/sites-available/trapman <<EOF
+cat > /etc/nginx/sites-available/traphouse <<EOF
 # The certificate comes by DNS, so port 80 has nothing to serve but the way to https.
 server {
   listen 80 default_server;
@@ -175,29 +175,29 @@ server {
   }
 }
 EOF
-ln -sfn /etc/nginx/sites-available/trapman /etc/nginx/sites-enabled/trapman
+ln -sfn /etc/nginx/sites-available/traphouse /etc/nginx/sites-enabled/traphouse
 [ ! -L /etc/nginx/sites-enabled/default ] || unlink /etc/nginx/sites-enabled/default
 nginx -t
 systemctl daemon-reload
-systemctl enable -q trapman nginx
-systemctl restart trapman nginx
+systemctl enable -q traphouse nginx
+systemctl restart traphouse nginx
 
 echo "== Check"
-# While it reads its log back after a restart, Trapman answers 503 with Retry-After on
+# While it reads its log back after a restart, Traphouse answers 503 with Retry-After on
 # purpose; on a large log that takes minutes. That answer means it runs, so it passes.
 ok=
 for _ in $(seq 60); do
-  code=$(curl -sS -o /dev/null -D /tmp/trapman-check.$$ -w '%{http_code}' --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/v1/status" 2>/dev/null) || code=
+  code=$(curl -sS -o /dev/null -D /tmp/traphouse-check.$$ -w '%{http_code}' --resolve "api.$domain:443:127.0.0.1" "https://api.$domain/v1/status" 2>/dev/null) || code=
   case $code in
     2??) ok=1 ;;
-    503) grep -qi '^retry-after:' /tmp/trapman-check.$$ && { ok=1; echo "Trapman is up and still reading its log back; it answers once that is done."; } ;;
+    503) grep -qi '^retry-after:' /tmp/traphouse-check.$$ && { ok=1; echo "Traphouse is up and still reading its log back; it answers once that is done."; } ;;
   esac
   [ -n "$ok" ] && break
   sleep 2
 done
-rm -f /tmp/trapman-check.$$
-[ -n "$ok" ] || { journalctl -u trapman -n 20 --no-pager; die "Trapman does not answer through nginx"; }
-if runuser -u trapman -- true && systemd-run --quiet --wait --pipe -p User=trapman -p IPAddressDeny=any -p IPAddressAllow=localhost curl -s -m 5 -o /dev/null https://deb.nodesource.com; then
+rm -f /tmp/traphouse-check.$$
+[ -n "$ok" ] || { journalctl -u traphouse -n 20 --no-pager; die "Traphouse does not answer through nginx"; }
+if runuser -u traphouse -- true && systemd-run --quiet --wait --pipe -p User=traphouse -p IPAddressDeny=any -p IPAddressAllow=localhost curl -s -m 5 -o /dev/null https://deb.nodesource.com; then
   die "outgoing traffic is not blocked on this kernel"
 fi
 free -m | sed -n 1,3p
@@ -207,4 +207,4 @@ portal=$(sed -n 's/^TRAP_PORTAL=//p' "$ENV")
 # and only its hash is kept; keep it out of shared terminals, logs and tickets.
 if [ ! -f "$APP/data/dashboard-token" ]; then echo "SENSITIVE: the next line is the dashboard credential. Store it in a password manager; do not paste it into logs or chat."; node src/token.js; else echo "The dashboard token is kept. For a new one: cd $APP && sudo node src/token.js"; fi
 echo "Dashboard: ssh -L 9091:127.0.0.1:9091 user@this-server, then http://localhost:9091"
-echo "Ready: https://${portal:+$portal.}$domain (once DNS points here). Outgoing traffic of Trapman is blocked."
+echo "Ready: https://${portal:+$portal.}$domain (once DNS points here). Outgoing traffic of Traphouse is blocked."

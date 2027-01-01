@@ -18,7 +18,7 @@ const running = new Set();
 afterEach(async () => { for (const app of running) await app.close(); running.clear(); });
 
 async function maze(env, times, dir) {
-  dir ??= await mkdtemp(join(tmpdir(), 'trapman-adapt-'));
+  dir ??= await mkdtemp(join(tmpdir(), 'traphouse-adapt-'));
   const port = await freePort();
   // A fixed public port keeps the pages the same over a restart.
   const cfg = { ...loadConfig({ TRAP_PORT: String(port), TRAP_PUBLIC_PORT: '80', DASH_PORT: '0', TRAP_DATA_DIR: dir, TRAP_DELAY_MS: '0', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_TRUST_PROXY: '1', ...env }), adaptTimes: times };

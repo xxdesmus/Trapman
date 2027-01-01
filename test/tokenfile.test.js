@@ -10,7 +10,7 @@ import { startApp } from '../src/app.js';
 import { request } from '../scripts/client.js';
 
 test('a token file that cannot be read stops the dashboard and not the maze', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'trapman-')), file = join(dir, 'dashboard-token'), log = console.error, said = [];
+  const dir = mkdtempSync(join(tmpdir(), 'traphouse-')), file = join(dir, 'dashboard-token'), log = console.error, said = [];
   const app = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', TRAP_DELAY_MS: '0', TRAP_DATA_DIR: dir }), 'test-secret-test-secret-test-secret');
   try {
     const cookie = app.access.login(app.access.issue()).split(';')[0], dash = (path, more = {}) => request(`http://localhost:${app.dashPort}${path}`, { port: app.dashPort, headers: { cookie }, ...more });
@@ -29,7 +29,7 @@ test('a token file that cannot be read stops the dashboard and not the maze', as
 });
 
 test('nor does it keep the maze from starting', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'trapman-'));
+  const dir = mkdtempSync(join(tmpdir(), 'traphouse-'));
   mkdirSync(join(dir, 'dashboard-token'));
   const p = spawn(process.execPath, ['src/main.js'], { cwd: fileURLToPath(new URL('..', import.meta.url)), env: { PATH: process.env.PATH, TRAP_PORT: '0', DASH_PORT: '0', TRAP_DATA_DIR: dir, TRAP_DELAY_MS: '0' } });
   const late = setTimeout(() => p.kill('SIGKILL'), 20000);

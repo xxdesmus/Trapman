@@ -22,7 +22,7 @@ const load = async (dir) => {
 };
 
 test('a restart reads the log once when every run starts after what it counted', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = [ev(1000, 'a'), ev(1001, 'a'), { ts: 2000, run: { id: 'r2', name: 'Two', from: 2000 } }, ev(2000, 'b'), ev(1500, 'a'), { ts: 3000, run: { id: 'r3', name: 'Three', from: 3001 } }, ev(3001, 'c'), ev(3002, 'b')];
   await writeFile(join(dir, 'events.jsonl'), log.map((l) => `${JSON.stringify(l)}\n`).join(''));
@@ -32,7 +32,7 @@ test('a restart reads the log once when every run starts after what it counted',
 });
 
 test('a run in the past splits what was counted before it, after a restart too', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = [ev(1000, 'a'), ev(2500, 'b'), { ts: 3000, run: { id: 'r2', name: 'Two', from: 2000 } }, ev(3001, 'c')];
   await writeFile(join(dir, 'events.jsonl'), log.map((l) => `${JSON.stringify(l)}\n`).join(''));
@@ -42,7 +42,7 @@ test('a run in the past splits what was counted before it, after a restart too',
 });
 
 test('a request that comes while the log is read back is answered, and not counted', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await writeFile(join(dir, 'events.jsonl'), `${JSON.stringify(ev(1000, 'a'))}\n`);
   const s = net.createServer().listen(0, '127.0.0.1'); await new Promise((r) => s.once('listening', r)); const port = s.address().port; await new Promise((r) => s.close(r));

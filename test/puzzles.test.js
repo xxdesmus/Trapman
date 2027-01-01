@@ -19,7 +19,7 @@ let app, port;
 const freePort = () => new Promise((r) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => r(p)); }); });
 before(async () => {
   port = await freePort();
-  app = await startApp(loadConfig({ TRAP_PORT: String(port), DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'trapman-')), TRAP_DELAY_MS: '0', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_TRUST_PROXY: '1' }), SECRET);
+  app = await startApp(loadConfig({ TRAP_PORT: String(port), DASH_PORT: '0', TRAP_DATA_DIR: await mkdtemp(join(tmpdir(), 'traphouse-')), TRAP_DELAY_MS: '0', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_TRUST_PROXY: '1' }), SECRET);
 });
 after(() => app.close());
 const visitor = (ip) => {

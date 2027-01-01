@@ -10,7 +10,7 @@ import { request } from '../scripts/client.js';
 const SECRET = 'test-secret-test-secret-test-secret';
 
 test('a request that is still waiting when the server closes keeps its log and capture line', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   const app = await startApp(loadConfig({ TRAP_DATA_DIR: dir, TRAP_PORT: '0', DASH_PORT: '0', TRAP_DELAY_MS: '200', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_CAPTURE: '1' }), SECRET);
   const random = Math.random;
   Math.random = () => 1; // the request waits about 215 ms, so close lands while it is still in the delay

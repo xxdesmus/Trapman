@@ -11,7 +11,7 @@ import { Telemetry } from '../src/telemetry.js';
 const parsed = (text) => text.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 
 test('the event log limit counts UTF-8 bytes', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'events.jsonl');
   const event = { ts: Date.now(), sid: '0a0b0c0d', ip: '192.0.2.1', ua: 'curl/8', method: 'GET', host: 'api', path: '/caf\u00e9', status: 200, bytes: 1, auth: false };
@@ -28,7 +28,7 @@ test('the event log limit counts UTF-8 bytes', async (t) => {
 });
 
 test('no write path goes past the event log limit', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const file = join(dir, 'events.jsonl');
   const event = { ts: Date.now(), sid: '0a0b0c0d', ip: '192.0.2.1', ua: 'curl/8', method: 'GET', host: 'api', path: '/', status: 200, bytes: 1, auth: false };
@@ -50,7 +50,7 @@ test('no write path goes past the event log limit', async (t) => {
 });
 
 test('a run starts only when its mark is written', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = new Telemetry({ dir, maxLogBytes: 1e6, origins: new Origins() });
   await log.load();
@@ -63,7 +63,7 @@ test('a run starts only when its mark is written', async (t) => {
 });
 
 test('a line cut off by a crash does not take the next one with it', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, 'events.jsonl');
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, 'events.jsonl');
   const open = async () => { const t = new Telemetry({ dir, maxLogBytes: 1e6, origins: new Origins() }); await t.load(); return t; };
   const ev = (path) => ({ ts: Date.now(), sid: '0a0b0c0d', ip: '10.0.0.1', ua: 'curl/8', method: 'GET', host: 'api', path, status: 200, bytes: 1, auth: false });
   await writeFile(file, `${JSON.stringify(ev('/before'))}\n{"rid":"cut o`);
@@ -75,14 +75,14 @@ test('a line cut off by a crash does not take the next one with it', async () =>
 });
 
 test('nor does one in the full capture', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, `${new Date().toISOString().slice(0, 10)}.jsonl`);
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, `${new Date().toISOString().slice(0, 10)}.jsonl`);
   await writeFile(file, '{"ts":1}\n{"ts":2,"ta');
   const c = new Capture({ dir, maxBytes: 1e6 }); await c.load({ version: 'x' }); await c.writing;
   assert.deepEqual(parsed(await readFile(file, 'utf8')).map((e) => e.start?.version ?? e.ts), [1, 'x']);
 });
 
 test('repairing a capture at startup respects its byte limit', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, '2026-12-31.jsonl');
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, '2026-12-31.jsonl');
   t.after(() => rm(dir, { recursive: true, force: true }));
   const text = '{"ts":1}\n{"ts":2,"ta';
   await writeFile(file, text);
@@ -94,7 +94,7 @@ test('repairing a capture at startup respects its byte limit', async (t) => {
 });
 
 test('a failed capture write releases its space and capture can resume', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, '2026-12-31.jsonl');
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, '2026-12-31.jsonl');
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(file);
   const event = { ts: Date.parse('2026-12-31T12:00:00Z'), target: '/example' };
@@ -118,7 +118,7 @@ test('a failed capture write releases its space and capture can resume', async (
 });
 
 test('a successful capture write for another day does not hide a failed write in the same batch', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(join(dir, '2026-12-30.jsonl'));
   const first = { ts: Date.parse('2026-12-30T12:00:00Z'), target: '/before' };
@@ -134,7 +134,7 @@ test('a successful capture write for another day does not hide a failed write in
 });
 
 test('a partial capture write keeps its bytes and the next line is readable', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, '2026-12-31.jsonl');
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, '2026-12-31.jsonl');
   t.after(() => rm(dir, { recursive: true, force: true }));
   const open = fs.open;
   const partialBytes = 10;
@@ -177,7 +177,7 @@ test('a partial capture write keeps its bytes and the next line is readable', as
 });
 
 test('the event log goes on after a failed write, and says what is missing', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, 'events.jsonl');
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, 'events.jsonl');
   t.after(() => rm(dir, { recursive: true, force: true }));
   const ev = { ts: 1, sid: 'x', ip: '10.0.0.1', method: 'GET', host: 'a', path: '/one', status: 200 }, size = Buffer.byteLength(`${JSON.stringify(ev)}\n`);
   const log = new Telemetry({ dir, maxLogBytes: size, origins: new Origins() });
@@ -198,7 +198,7 @@ test('the event log goes on after a failed write, and says what is missing', asy
 });
 
 test('half a line from a failed write does not take the next one with it', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, 'events.jsonl'), append = fs.appendFile;
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, 'events.jsonl'), append = fs.appendFile;
   t.after(() => rm(dir, { recursive: true, force: true }));
   const mocked = t.mock.method(fs, 'appendFile', async (f, data, options) => { await append(f, data.slice(0, 10), options); throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); });
   syncBuiltinESMExports();
@@ -221,7 +221,7 @@ test('half a line from a failed write does not take the next one with it', async
 });
 
 test('a request that is lost while a run in the past is started stays in the numbers', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), append = fs.appendFile;
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), append = fs.appendFile;
   t.after(() => rm(dir, { recursive: true, force: true }));
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const ev = { ts: Date.now() - 1000, sid: 'x', ip: '10.0.0.1', method: 'GET', host: 'a', path: '/one', status: 200 };
@@ -241,7 +241,7 @@ test('a request that is lost while a run in the past is started stays in the num
 });
 
 test('the event log also goes on when nothing about the file could be read', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, 'events.jsonl');
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, 'events.jsonl');
   t.after(() => rm(dir, { recursive: true, force: true }));
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const ev = { ts: 1, sid: 'x', ip: '10.0.0.1', method: 'GET', host: 'a', path: '/one', status: 200 }, size = Buffer.byteLength(`${JSON.stringify(ev)}\n`);
@@ -262,7 +262,7 @@ test('the event log also goes on when nothing about the file could be read', asy
 });
 
 test('first seen uses request time even when events are recorded out of order', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-'));
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const open = async () => {
     const log = new Telemetry({ dir, maxLogBytes: 1e6, origins: new Origins() });
@@ -285,7 +285,7 @@ test('first seen uses request time even when events are recorded out of order', 
 });
 
 test('a rejected backdated run leaves room for requests and stays absent after restart', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, 'events.jsonl');
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, 'events.jsonl');
   t.after(() => rm(dir, { recursive: true, force: true }));
   const first = { ts: 1000, sid: '0a0b0c0d', ip: '192.0.2.1', ua: 'curl/8', method: 'GET', host: 'www', path: '/first', status: 200, bytes: 1 };
   const second = { ...first, ts: 2000, path: '/second' };
@@ -309,7 +309,7 @@ test('a rejected backdated run leaves room for requests and stays absent after r
 
 test('a short run marker write has the same outcome before and after restart', async (t) => {
   for (const complete of [false, true]) await t.test(complete ? 'only the newline is missing' : 'the JSON is incomplete', async (t) => {
-    const dir = await mkdtemp(join(tmpdir(), 'trapman-')), file = join(dir, 'events.jsonl'), open = fs.open;
+    const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), file = join(dir, 'events.jsonl'), open = fs.open;
     t.after(() => rm(dir, { recursive: true, force: true }));
     t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
     const first = { ts: 1000, sid: '0a0b0c0d', ip: '192.0.2.1', ua: 'curl/8', method: 'GET', host: 'www', path: '/first', status: 200, bytes: 1 };
@@ -350,7 +350,7 @@ test('a short run marker write has the same outcome before and after restart', a
 });
 
 test('a request that comes in while a run starts is in the same run after a restart', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), open = async () => { const log = new Telemetry({ dir, maxLogBytes: 1e8, origins: new Origins() }); await log.load(); return log; };
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), open = async () => { const log = new Telemetry({ dir, maxLogBytes: 1e8, origins: new Origins() }); await log.load(); return log; };
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = await open(), hit = () => log.record({ ts: Date.now(), sid: '0a0b0c0d', ip: '192.0.2.1', ua: 'curl/8', method: 'GET', host: 'www', path: '/', status: 200, bytes: 1 });
   for (let i = 0; i < 3000; i++) hit();
@@ -364,7 +364,7 @@ test('a request that comes in while a run starts is in the same run after a rest
 });
 
 test('a request of the millisecond in which a run starts stays in the run before it', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), open = async () => { const log = new Telemetry({ dir, maxLogBytes: 1e6, origins: new Origins() }); await log.load(); return log; };
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), open = async () => { const log = new Telemetry({ dir, maxLogBytes: 1e6, origins: new Origins() }); await log.load(); return log; };
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = await open(), ts = Date.now();
   t.mock.method(Date, 'now', () => ts);
@@ -374,7 +374,7 @@ test('a request of the millisecond in which a run starts stays in the run before
 });
 
 test('a run starts also when requests never stop coming in', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), append = fs.appendFile;
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), append = fs.appendFile;
   t.after(() => rm(dir, { recursive: true, force: true }));
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const log = new Telemetry({ dir, maxLogBytes: 1e7, origins: new Origins() }), hit = () => log.record({ ts: Date.now(), sid: '0a0b0c0d', ip: '192.0.2.1', ua: 'curl/8', method: 'GET', host: 'www', path: '/', status: 200, bytes: 1 });
@@ -394,7 +394,7 @@ test('a run starts also when requests never stop coming in', async (t) => {
 });
 
 test('what a run has counted goes to the one before it when its mark cannot be written', async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), 'trapman-')), open = fs.open;
+  const dir = await mkdtemp(join(tmpdir(), 'traphouse-')), open = fs.open;
   t.after(() => rm(dir, { recursive: true, force: true }));
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   const log = new Telemetry({ dir, maxLogBytes: 1e6, origins: new Origins() }), hit = () => log.record({ ts: Date.now(), sid: '0a0b0c0d', ip: '192.0.2.1', ua: 'curl/8', method: 'GET', host: 'www', path: '/', status: 200, bytes: 1 });

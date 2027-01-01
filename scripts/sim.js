@@ -7,7 +7,7 @@ import { hunt } from './client.js';
 const cfg = loadConfig(), maxRequests = Number(process.argv[2] || 400);
 const isToken = cfg.compact ? makeWorld(makeSeed(loadSecret(cfg)), cfg).isToken : null;
 let last;
-for await (const step of hunt({ domain: cfg.domain, port: cfg.port, tokenPrefix: cfg.tokenPrefix, isToken, maxRequests, headers: { 'user-agent': 'trapman-sim/1' } })) {
+for await (const step of hunt({ domain: cfg.domain, port: cfg.port, tokenPrefix: cfg.tokenPrefix, isToken, maxRequests, headers: { 'user-agent': 'traphouse-sim/1' } })) {
   console.log(`level ${String(step.level).padStart(3)}  ${step.label.padEnd(24)} ${step.sent} requests so far`);
   last = step;
 }

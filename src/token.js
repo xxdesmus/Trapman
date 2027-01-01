@@ -5,7 +5,7 @@ import { Access } from './access.js';
 
 const dir = resolve(process.env.TRAP_DATA_DIR || 'data');
 if (!existsSync(dir)) {
-  console.error(`There is no folder ${dir}. Run this from the folder of Trapman, after its first start.`);
+  console.error(`There is no folder ${dir}. Run this from the folder of Traphouse, after its first start.`);
   process.exit(1);
 }
 try {

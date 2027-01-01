@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trapman</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Traphouse</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
 :root{color-scheme:light;--bg:#f6f6f5;--surface:#fff;--ink:#191919;--muted:#666;--line:#8b8b88;--bar:#257de0}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--surface:#191919;--ink:#efefef;--muted:#9c9c9c;--line:#6b6b6b;--bar:#338ced}}
@@ -9,6 +9,6 @@ input,button{font:inherit;width:100%;padding:10px 12px;border-radius:6px;border:
 button{margin-top:12px;background:var(--ink);color:var(--bg);border-color:var(--ink);cursor:pointer}button:disabled{opacity:.6}input:focus-visible,button:focus-visible{outline:2px solid var(--bar);outline-offset:2px}
 p{color:var(--muted);margin:16px 0 0}#problem{color:var(--ink)}#problem:empty{display:none}pre{margin:8px 0 0;padding:10px 12px;background:var(--surface);border:1px solid var(--line);border-radius:6px;overflow-x:auto;user-select:all;-webkit-user-select:all}code{font:12px ui-monospace,monospace}
 </style></head>
-<body><form id="login" method="post"><h1>Trapman</h1><label for="token">Dashboard token</label><input id="token" name="token" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required autofocus>
-<button id="go" type="submit">Sign in</button><p id="problem" role="alert"></p><p>No token yet, or lost it? Run this on the server and paste what it shows:</p><pre><code>cd /opt/trapman &amp;&amp; sudo node src/token.js</code></pre><p>On your own machine: <code>npm run token</code> in the Trapman folder. The old token then stops working.</p></form>
+<body><form id="login" method="post"><h1>Traphouse</h1><label for="token">Dashboard token</label><input id="token" name="token" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required autofocus>
+<button id="go" type="submit">Sign in</button><p id="problem" role="alert"></p><p>No token yet, or lost it? Run this on the server and paste what it shows:</p><pre><code>cd /opt/traphouse &amp;&amp; sudo node src/token.js</code></pre><p>On your own machine: <code>npm run token</code> in the Traphouse folder. The old token then stops working.</p></form>
 <script src="/login.js"></script></body></html>

@@ -6,7 +6,7 @@ Pull requests are welcome, and so are small ones. If you are looking for somethi
 
 ## House rules
 
-They keep Trapman safe and light:
+They keep Traphouse safe and light:
 
 - **No dependencies.** Node 20 and nothing else.
 - **No outgoing connections.** The maze only answers. It never calls anybody, and never fetches an address that a visitor left.

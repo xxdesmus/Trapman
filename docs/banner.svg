@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 570" width="1280" height="570" role="img" aria-label="Trapman: a visitor stands before a maze that reaches past the horizon" font-family="ui-sans-serif,system-ui,Segoe UI,Helvetica,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 570" width="1280" height="570" role="img" aria-label="Traphouse: a visitor stands before a maze that reaches past the horizon" font-family="ui-sans-serif,system-ui,Segoe UI,Helvetica,Arial,sans-serif">
 <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3c9d3"/><stop offset=".36" stop-color="#e2e5ea"/><stop offset="1" stop-color="#eceef1"/></linearGradient>
 <linearGradient id="haze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2e5ea" stop-opacity="0"/><stop offset=".5" stop-color="#e2e5ea" stop-opacity=".95"/><stop offset="1" stop-color="#e2e5ea" stop-opacity="0"/></linearGradient>
 <clipPath id="frame"><rect x="0" y="0" width="1280" height="570" rx="16"/></clipPath></defs>
@@ -8,5 +8,5 @@
 <path d="M-23-139Q-22-147-12-150H12Q22-147 23-139L20-78H-20Z"/><path d="M-23-141L-31-80L-24-79L-17-128Z"/><path d="M23-141L31-80L24-79L17-128Z"/>
 <rect x="-6" y="-156" width="12" height="9"/><ellipse cx="0" cy="-165" rx="12" ry="14"/>
 <rect x="24" y="-70" width="27" height="21" rx="3"/><path d="M32-70v-6h11v6h-3v-3h-5v3z"/></g>
-<g fill="#c99c82"><circle cx="-27.5" cy="-76" r="4"/><circle cx="28" cy="-76" r="4"/></g><path d="M0-148V-80" stroke="#1a1e26" stroke-width="1.5"/></g><g text-anchor="middle"><text x="640" y="78" font-size="66" font-weight="800" fill="#1b2029" letter-spacing="-1">Trapman</text><text x="640" y="116" font-size="23" fill="#3f4654">An endless honeypot maze for AI attack agents</text></g></g>
+<g fill="#c99c82"><circle cx="-27.5" cy="-76" r="4"/><circle cx="28" cy="-76" r="4"/></g><path d="M0-148V-80" stroke="#1a1e26" stroke-width="1.5"/></g><g text-anchor="middle"><text x="640" y="78" font-size="66" font-weight="800" fill="#1b2029" letter-spacing="-1">Traphouse</text><text x="640" y="116" font-size="23" fill="#3f4654">An endless honeypot maze for AI attack agents</text></g></g>
 </svg>

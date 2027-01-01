@@ -27,7 +27,7 @@ export class Access {
   // The cookie holds its end and a signature, so it outlasts a restart. Its name
   // differs for each token: browsers share cookies between all ports of localhost.
   sign(hash, end) { return createHmac('sha256', hash).update(`dashboard ${end}`).digest('hex'); }
-  name(hash) { return `trapman_${sha(hash).slice(0, 8)}`; }
+  name(hash) { return `traphouse_${sha(hash).slice(0, 8)}`; }
   login(token, now = Date.now()) {
     const { hash } = this;
     if (!hash || typeof token !== 'string' || !same(sha(token.trim()), hash)) return null;

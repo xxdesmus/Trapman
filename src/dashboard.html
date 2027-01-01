@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trapman</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Traphouse</title><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
 :root{color-scheme:light;--bg:#f6f6f5;--surface:#fff;--ink:#191919;--muted:#666;--line:#e3e3e1;--bar:#257de0;--track:#e6eef8;--sel:#eef4fc;--bad:#dc3c3d}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111;--surface:#191919;--ink:#efefef;--muted:#9c9c9c;--line:#303030;--bar:#338ced;--track:#22303f;--sel:#1f2833;--bad:#dc3c3d}}
@@ -37,7 +37,7 @@ button.row{all:unset;cursor:pointer;color:var(--ink);text-decoration:underline;t
 :root{--seen:#858b94;--edge:#b9bdc4;--deep:#c2571a}@media (prefers-color-scheme:dark){:root{--seen:#8b919a;--edge:#4c5056;--deep:#ef8b4c}}@media (prefers-reduced-motion:reduce){.node.new circle{animation:none}}
 </style></head>
 <body><main>
-<header><h1>Trapman <span id="box"></span></h1><div class="runs"><label for="run" class="muted">Show</label><select id="run"></select><button class="btn" id="new" type="button">New run</button><button class="btn" id="out" type="button">Sign out</button></div><div id="state" role="status">Loading</div></header>
+<header><h1>Traphouse <span id="box"></span></h1><div class="runs"><label for="run" class="muted">Show</label><select id="run"></select><button class="btn" id="new" type="button">New run</button><button class="btn" id="out" type="button">Sign out</button></div><div id="state" role="status">Loading</div></header>
 <dialog id="dialog" aria-labelledby="dt"><h2 id="dt">Start a new run</h2><p class="muted" style="margin:0">Counting starts at zero. Earlier runs stay under "Show", and nothing is removed from the log.</p>
 <label for="from">Start</label><select id="from"></select><label for="name">Name, optional</label><input id="name" maxlength="60" autocomplete="off"><p id="problem" role="alert"></p>
 <div class="runs"><button class="btn" id="cancel" type="button">Cancel</button><button class="btn main" id="start" type="button">Start run</button></div></dialog>
