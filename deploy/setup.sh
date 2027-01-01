@@ -100,6 +100,10 @@ ExecStart=$(command -v node) --max-old-space-size=448 src/main.js
 Restart=always
 RestartSec=3
 MemoryMax=600M
+# No swap, so a runaway heap is killed rather than the box swapping itself to a stop.
+MemorySwapMax=0
+CPUQuota=80%
+TasksMax=64
 UMask=0077
 # No way out, enforced by the kernel: only loopback, where nginx and the tunnel are.
 IPAddressDeny=any
@@ -115,6 +119,19 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
+ProtectKernelLogs=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+RemoveIPC=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# Not MemoryDenyWriteExecute: node's JIT writes executable pages and would crash.
 
 [Install]
 WantedBy=multi-user.target
