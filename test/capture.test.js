@@ -142,3 +142,11 @@ test('no input is slow', () => each((c) => {
     assert.ok(ms < 700, `${JSON.stringify(s)}: ${Math.round(ms)} ms`);
   }
 }));
+
+// A run of commas is where the value ends: the whole run has to be looked at to know
+// that. Read at every comma it was quadratic, and 65 KB of them cost half a second.
+test('a long run of commas inside a value is read in one pass', () => each((c) => {
+  const cost = (s) => { let best = Infinity; for (let i = 0; i < 3; i++) { const began = process.cpuUsage(); c.body(s, false); const { user, system } = process.cpuUsage(began); best = Math.min(best, (user + system) / 1000); } return best; };
+  const plain = `password: ${'a'.repeat(65000)}x`, attack = `password: ${','.repeat(65000)}x`;
+  assert.ok(cost(attack) < cost(plain) * 4 + 25, `${Math.round(cost(attack))} ms vs ${Math.round(cost(plain))} ms`);
+}));

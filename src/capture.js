@@ -190,7 +190,29 @@ const KEYS = new RegExp(`${START}(?:${[
 const JWT = new RegExp(`${START}(eyJ[\\w-]{8,1000}\\.)([\\w-]{8,}(?:\\.[\\w-]*)?)`, 'g');
 const TOKEN = '(?:token|api[_-]?key|access[_-]?key|private[_-]?key)', QUOTE = '(?:\\\\{0,3}["\']|%2[27]|\\\\u002[27])';
 const NAME = new RegExp(`(?<!\\/etc\\/|%2Fetc%2F)(?:(?:passw|passphrase|pwd|secret)[\\w-]{0,40}|(?<![A-Za-z])pass|(${TOKEN})[\\w-]{0,20})${QUOTE}?(?:[ \\t]{0,3}(?:=>|:(?!-)|=)|(?:%20|\\+)?%3[AD])(?:[ \\t]|%20|\\+){0,3}`, 'gi');
-const OPEN = new RegExp(QUOTE, 'iy'), VALUE = /(?:(?!%2[0267]|%0[AD]|\\["'nrtu])[^\s"'&,;<>]){1,4096}/iy, WIDE = /(?!<[a-z!/?])(?:(?!\\["'nrtu]|[,;]+(?:\s|$))[^\s"]){1,4096}/iy, REST = /(?:[\w+/=.~-]|\\\/|%2[BF]|%3D)*/iy;
+const OPEN = new RegExp(QUOTE, 'iy'), VALUE = /(?:(?!%2[0267]|%0[AD]|\\["'nrtu])[^\s"'&,;<>]){1,4096}/iy, REST = /(?:[\w+/=.~-]|\\\/|%2[BF]|%3D)*/iy;
+// What follows `password: ` up to the next space, stopping before a trailing run of
+// commas or semicolons. A regex for this checked the whole run at every comma and went
+// quadratic on a long one (65 KB of commas cost half a second); this reads it once.
+function wideEnd(s, from) {
+  if (/^<[a-z!/?]/i.test(s.slice(from, from + 2))) return -1;
+  const limit = Math.min(s.length, from + 4096);
+  let at = from;
+  while (at < limit) {
+    const c = s[at];
+    if (/\s/.test(c) || c === '"') break;
+    if (c === '\\' && at + 1 < s.length && /["'nrtu]/i.test(s[at + 1])) break;
+    if (c === ',' || c === ';') {
+      let run = at;
+      while (run < s.length && (s[run] === ',' || s[run] === ';')) run++;
+      if (run >= s.length || /\s/.test(s[run])) break;
+      at = Math.min(run, limit);
+      continue;
+    }
+    at++;
+  }
+  return at > from ? at : -1;
+}
 const TAG = /(<(?:[\w-]{1,20}:)?(?:passw|pwd|secret)[\w-]{0,40}(?:\s[^<>]{0,300})?>(?:<!\[CDATA\[)?)((?:(?!\]\]>)[^<]){1,300})(?=\]\]>|<\/)/gi, BEARER = /(\bbearer(?: |%20|\+))((?:[\w+/=.~-]|%2[BF]|%3D){16,})/gi, BASIC = /(\bbasic(?: |%20|\+))([\w+/=-]{6,})/gi;
 // WordPress and its like take a name and then a password, both without a label.
 const RPC = /<(?:value|string)>\s{0,9}(?:wp|metaWeblog|blogger|mt)\.\w|<methodName>\s{0,9}(?:wp|metaWeblog|blogger|mt)\./, RPC_PASS = /(?<=<string>[^<]{1,200}<\/string>\s{0,20}<\/value>\s{0,20}(?:<\/param>\s{0,20}<param>\s{0,20})?<value>\s{0,20}<string>)[^<]{1,200}/g;
@@ -206,7 +228,11 @@ function hideNamed(s, hide) {
     OPEN.lastIndex = from; const q = OPEN.exec(s)?.[0];
     if (q) { from += q.length; const part = s.slice(from, from + 4096).toLowerCase(), last = q.toLowerCase(); let end = part.indexOf(last); while (q.length === 1 && end > 0 && part[end - 1] === '\\') end = part.indexOf(last, end + 1); if (end >= 0) to = from + end; }
     // In "password: a;b" the value goes on to the next space, in a query it does not.
-    if (to < 0) { const re = !q && !key && /[ \t]$/.test(m[0]) ? WIDE : VALUE; re.lastIndex = from; if (!re.exec(s)) continue; to = re.lastIndex; if (!q && !key && to - from < 3) continue; }
+    if (to < 0) {
+      if (!q && !key && /[ \t]$/.test(m[0])) { to = wideEnd(s, from); if (to < 0) continue; }
+      else { VALUE.lastIndex = from; if (!VALUE.exec(s)) continue; to = VALUE.lastIndex; }
+      if (!q && !key && to - from < 3) continue;
+    }
     const v = s.slice(from, to);
     // Something else may follow a key: a pipe, a bracket, the rest of an address.
     if (key && !isKey(v)) {
