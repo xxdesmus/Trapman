@@ -264,9 +264,10 @@ Revision ${rev}
       }
       case '/developers': {
         const api = known(ctx, 'api', false);
-        return page('Developers', shell(`<section><div class="wrap">${crumbs(['Developers'])}<h1>${esc('Partner API')}</h1><p class="lead">${esc(profile.api)}</p><h2>${esc('Getting started')}</h2><p>${esc(`Every call is made against ${api.url} with a bearer token. Tokens are issued per ${profile.client} and per integration.`)}</p><pre>curl -sS -X POST ${esc(api.url)}/v1/auth/guest \\
-  -H 'content-type: application/json' \\
-  -d '{"${esc(profile.client)}":"your-account"}'
+        return page('Developers', shell(`<section><div class="wrap">${crumbs(['Developers'])}<h1>${esc('Partner API')}</h1><p class="lead">${esc(profile.api)}</p><h2>${esc('Getting started')}</h2><p>${esc(`Every call is made against ${api.url} with a bearer token. Tokens are issued per ${profile.client} and per integration.`)}</p><pre># a guest token is good for the public pages
+curl -sS -X POST ${esc(api.url)}/v1/auth/guest
+
+# {"access_token":"...","token_type":"bearer","scope":"guest documents:read","expires_in":86400}
 
 curl -sS ${esc(api.url)}${esc(ITEMS)} \\
   -H "authorization: Bearer $TOKEN"</pre><h2>${esc('Reference')}</h2><ul class="news"><li>${link(`${api.url}/docs`, 'Endpoint reference')}</li><li>${link(`${api.url}/openapi.json`, 'OpenAPI document')}</li></ul><p class="note">${esc('Guest tokens are issued by')} <code>POST ${esc(api.url)}/v1/auth/guest</code>.</p></div></section>`));
