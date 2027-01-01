@@ -13,7 +13,7 @@ import { hunt, request } from '../scripts/client.js';
 const SECRET = 'test-secret-test-secret-test-secret';
 
 for (const TRAP_COMPACT of ['', '1']) test(`the export profile ships to the Gulf and speaks of its own trade${TRAP_COMPACT && ', at real size'}`, async () => {
-  const base = 'continental.localhost', own = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', DASH_PORT: '0', TRAP_DELAY_MS: '0', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_DOMAIN: base, TRAP_COMPANY: 'Continental Freightways', TRAP_TOKEN_PREFIX: 'cfg', TRAP_PROFILE: 'export', TRAP_COMPACT }), SECRET, { persist: false }), p = own.port;
+  const base = 'bramblewick.localhost', own = await startApp(loadConfig({ TRAP_PORT: '0', DASH_PORT: '0', DASH_PORT: '0', TRAP_DELAY_MS: '0', TRAP_RATE: '10000', TRAP_BURST: '100000', TRAP_DOMAIN: base, TRAP_COMPANY: 'Bramblewick Freight', TRAP_TOKEN_PREFIX: 'brw', TRAP_PROFILE: 'export', TRAP_COMPACT }), SECRET, { persist: false }), p = own.port;
   try {
     const w = own.world, sid = w.hex(8, 'sid', '127.0.0.1'), seen = new Set(), queue = [], at = (l) => (l === 'www' ? base : `${l}.${base}`);
     const add = (l, path) => { const k = `${l} ${path}`; if (!seen.has(k) && queue.length < 900) { seen.add(k); queue.push([l, path]); } };
@@ -45,7 +45,7 @@ for (const TRAP_COMPACT of ['', '1']) test(`the export profile ships to the Gulf
     assert.ok(GEO.GULF.destination.includes(one.destination), `destination ${one.destination}`);
     // A town may be two words: "Los Angeles to Dubai".
     assert.match((await request(`http://${base}:${p}/tracking?ref=US184220`, { port: p })).text, /US184220: \w+, [A-Za-z ]+ to [A-Za-z ]+/);
-    if (!TRAP_COMPACT) { let steps = 0; for await (const s of hunt({ domain: base, port: p, tokenPrefix: 'cfg', maxRequests: 300 })) { assert.ok(s.ok); steps++; } assert.ok(steps > 10); }
+    if (!TRAP_COMPACT) { let steps = 0; for await (const s of hunt({ domain: base, port: p, tokenPrefix: 'brw', maxRequests: 300 })) { assert.ok(s.ok); steps++; } assert.ok(steps > 10); }
   } finally { await own.close(); }
 });
 
