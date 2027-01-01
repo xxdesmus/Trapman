@@ -3,18 +3,20 @@
 // are masked, hashes and files are random bytes, nobody becomes an administrator.
 // Hosts are named and never given an IP address: a made-up private address could
 // be a real machine on the network of whoever runs this.
-import { NET_ROLES, SITES } from './world.js';
+import { NET_ROLES } from './world.js';
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { GEAR } from './company.js';
 import { AFFAIRS } from './letters.js';
 import { plain as fold } from './variety.js';
 import { makeMailbag } from './mailbag.js';
 
-const DEVICES = NET_ROLES.length * SITES.length * 168;
+const DEVICE_UNITS = NET_ROLES.length * 168; // times the number of sites
 const USERS = 4180, SERVICE_ACCOUNTS = 2600, MAILBOXES = 4180, MESSAGES = 900, PAYOUTS = 60000, PROFILES = 1800, ROWS = 250000;
 
 export function makeEstate(world, { json, page, link, list, num, notFound, denied, known, sealed }) {
   const { int, pick, chance, hex, profile: P } = world;
+  // Where this company stands. The default is the northern European set.
+  const SITES = world.geo.sites, DEVICES = DEVICE_UNITS * SITES.length;
   const TOPICS = [
     { key: 'access', words: ['password', 'token', 'credential', 'credentials', 'login', 'secret', 'access'], subject: ['Access for the weekend shift', 'Token for the read replica', 'Login does not work since Monday'] },
     { key: 'payments', words: ['payment', 'payout', 'invoice', 'iban', 'card', 'cards', 'bank'], subject: ['Payout batch on hold', 'Card settlement differs again', 'Second approver needed today'] },

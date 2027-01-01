@@ -124,7 +124,7 @@ export function makeVariety(world, tokens, company) {
   }
   const PAID = 1400; // what is usual for a transfer, in euro
   // An account of the group: its town, currency and number belong to one country.
-  const LANDS = [['PL', 'PLN', ['Gdansk', 'Szczecin', 'Poznan', 'Warsaw']], ['SE', 'SEK', ['Malmo', 'Gothenburg']], ['DE', 'EUR', ['Hamburg', 'Bremen', 'Kiel', 'Rostock']], ['NL', 'EUR', ['Rotterdam']], ['FI', 'EUR', ['Helsinki', 'Turku']]];
+  const LANDS = world.geo.lands;
   const account = (...key) => { const [land, currency, towns] = pick(LANDS, 'land', ...key); return { town: pick(towns, 'land-town', ...key), currency, number: `${land}** **** **** ${String(int(10000, 'land-no', ...key)).padStart(4, '0')}` }; };
   // What is on an account goes up and down over the weeks, and a little every day.
   function balance(now, ...key) {
@@ -132,7 +132,7 @@ export function makeVariety(world, tokens, company) {
     return Number((payment('EUR', 180000, 'bal', ...key) * (knot(week) * (1 - part) + knot(week + 1) * part) * (0.98 + int(4e5, 'day', day, ...key) / 1e7)).toFixed(2));
   }
   // Whoever is paid keeps the same account. A few get most of the payments.
-  const HOME = { PL: 'Gdansk Szczecin Warsaw Poznan', SE: 'Malmo Gothenburg', DE: 'Hamburg Kiel Bremen Lubeck Rostock', NL: 'Rotterdam', LV: 'Riga', FI: 'Turku Helsinki', DK: 'Aarhus Esbjerg', BE: 'Antwerp Ghent', ES: 'Bilbao Valencia', IT: 'Trieste Genoa', EE: 'Tallinn', LT: 'Klaipeda Vilnius', NO: 'Oslo Bergen Stavanger', SI: 'Koper', RO: 'Constanta', CZ: 'Prague Brno', PT: 'Porto', FR: 'Nantes Marseille', HR: 'Rijeka', BG: 'Varna', AT: 'Linz', CH: 'Basel' };
+  const HOME = world.geo.homeByLand;
   const landOf = Object.fromEntries(Object.entries(HOME).flatMap(([land, towns]) => words(towns).map((t) => [t, land])));
   const TRADES = [...world.profile.payees, 'Books', 'Cycles', 'Records', 'Optics', 'Garden', 'Tea', 'Radio', 'Sports', 'Toys', 'Print'];
   // What comes in pays for what goes out. The size of a payout that fits, for so many.
@@ -147,7 +147,7 @@ export function makeVariety(world, tokens, company) {
     return x;
   }
   function payee(label, n) {
-    const k = Math.floor((150 + int(250, label, 'payees')) * unitary('payee', label, n) ** 2.4), town = pick(TOWNS, 'payee town', label, k), name = `${town} ${pick(TRADES, 'payee trade', label, k)}`;
+    const k = Math.floor((150 + int(250, label, 'payees')) * unitary('payee', label, n) ** 2.4), town = pick(world.geo.towns, 'payee town', label, k), name = `${town} ${pick(TRADES, 'payee trade', label, k)}`;
     return { name, account: `${landOf[town]}** **** **** ${String(int(10000, 'payee account', name)).padStart(4, '0')}`, size: [0.2, 0.4, 0.7, 1, 1, 1.4, 2.5, 6][int(8, 'payee size', name)] };
   }
   // A shared headline that a trade had better not use is left out: see unsaid in its profile.

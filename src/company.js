@@ -4,6 +4,7 @@
 // two ways lead on from them to the next six. Names are numbered, db-gdn-03, and every
 // list of a host keeps coming back to the same few neighbours. The maze goes on through
 // new parts, not through ever more hosts in one.
+// The default sites the company itself stands at. A profile may name its own in `geo`.
 export const HOME = [['gdn', 'Gdansk'], ['ham', 'Hamburg'], ['rtm', 'Rotterdam'], ['got', 'Gothenburg'], ['rix', 'Riga'], ['osl', 'Oslo']];
 const SERVICES = { api: 12, git: 3, ci: 4, store: 6, metrics: 3, config: 3, vault: 5, net: 1, idp: 2, mail: 2, pay: 3, vpn: 2, db: 14 };
 // Ordinary machines: applications answer a little, the rest only turns people away.
@@ -20,7 +21,7 @@ const UNITS = HEAD.length * MIDDLE.length * TAIL.length, CIRCLE = 6, CIRCLES = M
 const STEP = 5003;
 let BACK = 1; while ((BACK * STEP) % UNITS !== 1) BACK++;
 
-export function makeCompany(seed, THEME_KEYS, cities, languages = []) {
+export function makeCompany(seed, THEME_KEYS, cities, languages = [], home = HOME) {
   const { int, pick, hex } = seed;
   // The company itself is as above. No two of the others have the same size.
   const sizes = new Map();
@@ -42,13 +43,13 @@ export function makeCompany(seed, THEME_KEYS, cities, languages = []) {
     const h = HEAD.indexOf(c.slice(0, 3)), m = MIDDLE.indexOf(c.slice(3, 5)), t = TAIL.indexOf(c.slice(5));
     return h < 0 || m < 0 || t < 0 ? null : 1 + (((h + HEAD.length * (m + MIDDLE.length * t)) * BACK) % UNITS);
   }
-  const spread = (role) => (ALL[role] <= FEW ? 2 : HOME.length);
+  const spread = (role) => (ALL[role] <= FEW ? 2 : home.length);
   const two = (n) => String(n).padStart(2, '0');
-  const name = (unit, role, i) => (unit ? `${role}-${code(unit)}-${two(i + 1)}` : `${role}-${HOME[i % spread(role)][0]}-${two(Math.floor(i / spread(role)) + 1)}`);
+  const name = (unit, role, i) => (unit ? `${role}-${code(unit)}-${two(i + 1)}` : `${role}-${home[i % spread(role)][0]}-${two(Math.floor(i / spread(role)) + 1)}`);
   function parse(label) {
     const m = /^([a-z]+)-([a-z]+)-(\d{2,3})$/.exec(label);
     if (!m || !Object.hasOwn(ALL, m[1])) return null;
-    const site = HOME.findIndex(([c]) => c === m[2]), unit = site < 0 ? unitOf(m[2]) : 0, n = Number(m[3]) - 1;
+    const site = home.findIndex(([c]) => c === m[2]), unit = site < 0 ? unitOf(m[2]) : 0, n = Number(m[3]) - 1;
     if (unit === null) return null;
     const i = unit ? n : n * spread(m[1]) + site;
     return i >= 0 && i < counts(unit)[m[1]] && name(unit, m[1], i) === label ? { unit, role: m[1], i } : null;
@@ -78,7 +79,7 @@ export function makeCompany(seed, THEME_KEYS, cities, languages = []) {
   }
   const fresh = (n, role, want) => member(1 + int(UNITS, 'fresh', n), role, want, n);
   const region = (label, n) => name(partner(unit(label), int(7, 'region', label, n)), 'net', 0);
-  const sites = (label) => { const u = unit(label); return u ? [[code(u), pick(tongue(u)?.towns ?? cities, 'at', u)]] : HOME; };
+  const sites = (label) => { const u = unit(label); return u ? [[code(u), pick(tongue(u)?.towns ?? cities, 'at', u)]] : home; };
   // Everything one part has, in a mixed order of its own.
   const lists = new Map();
   function machines(label) {

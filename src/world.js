@@ -4,14 +4,16 @@ import { PROFILES } from './profiles.js';
 import { LANGUAGES } from './languages.js';
 import { makeCompany, FAN } from './company.js';
 import { makeTokens, permutation } from './tokens.js';
-import { makeVariety, TOWNS } from './variety.js';
+import { makeVariety } from './variety.js';
+import { GEO, EUROPE } from './geo.js';
 
 export const ROLES = ['api', 'git', 'ci', 'store', 'metrics', 'config', 'vault'];
 // Added later. The first list decides where existing clues lead, so it stays as
 // it is; these are reached through the inventory, the intranet and each other.
 export const WIDE_ROLES = ['net', 'idp', 'mail', 'pay', 'vpn', 'db'];
 export const NET_ROLES = [...ROLES, ...WIDE_ROLES.filter((r) => r !== 'net')];
-export const SITES = [['gdn', 'Gdansk'], ['mma', 'Malmo'], ['ham', 'Hamburg'], ['rtm', 'Rotterdam'], ['rix', 'Riga'], ['tku', 'Turku'], ['aar', 'Aarhus'], ['anr', 'Antwerp'], ['bio', 'Bilbao'], ['trs', 'Trieste'], ['got', 'Gothenburg'], ['hel', 'Helsinki'], ['tll', 'Tallinn'], ['klj', 'Klaipeda'], ['szz', 'Szczecin'], ['kel', 'Kiel'], ['osl', 'Oslo'], ['bgo', 'Bergen'], ['leh', 'Le Havre'], ['gvn', 'Genoa'], ['kop', 'Koper'], ['cnd', 'Constanta'], ['prg', 'Prague'], ['waw', 'Warsaw']];
+// The default sites, as they always were. A profile may name another set in its `geo`.
+export const SITES = EUROPE.sites;
 const ENVS = ['stg', 'dev', 'int', 'dr', 'legacy', 'eu1', 'eu2', 'ops'];
 const ALIASES = {
   '': 'portal', www: 'portal', portal: 'portal',
@@ -26,17 +28,19 @@ const CANON = { portal: 'www', api: 'api', git: 'git', ci: 'ci', store: 'store',
 const FIRST = ['Anna', 'Erik', 'Mira', 'Jonas', 'Lena', 'Oskar', 'Petra', 'Tomas', 'Ines', 'Viktor', 'Sofia', 'Marek', 'Hanna', 'Leo', 'Nadia', 'Felix', 'Greta', 'Ivan', 'Klara', 'Milan'];
 const LAST = ['Berg', 'Novak', 'Lindqvist', 'Haas', 'Moreau', 'Kovac', 'Sandell', 'Weiss', 'Dahl', 'Petrov', 'Rossi', 'Falk', 'Brandt', 'Nyberg', 'Keller', 'Horvat', 'Strand', 'Vogel', 'Ek', 'Marin'];
 const PARTS = ['sync', 'gateway', 'worker', 'export', 'bridge', 'loader', 'relay', 'batch'];
-const CITIES = ['Gdansk', 'Malmo', 'Hamburg', 'Rotterdam', 'Riga', 'Turku', 'Aarhus', 'Antwerp', 'Bilbao', 'Trieste'];
 
 export function makeWorld(seed, cfg) {
   // Filled in by adapt.js: names that came to life, and what a host leans to.
   const hooks = { opened: new Map(), lean: () => null };
   const { hex, int, pick, chance, same } = seed;
   const profile = PROFILES[cfg.profile];
+  // Where this company is. Every profile but the one that names another uses the
+  // northern European set, so a maze that is running keeps every name it had.
+  const geo = GEO[profile.geo] ?? EUROPE, SITES = geo.sites, CITIES = geo.cities;
   const THEMES = Object.fromEntries(Object.entries(SUBJECTS).map(([k, t]) => [k, { ...t, ...profile.themes[k] }]));
   const base = cfg.domain;
   // Off by default, since it gives every host another name: see company.js.
-  const company = cfg.compact ? makeCompany(seed, THEME_KEYS, TOWNS, cfg.languages.map((l) => LANGUAGES[l])) : null;
+  const company = cfg.compact ? makeCompany(seed, THEME_KEYS, geo.towns, cfg.languages.map((l) => LANGUAGES[l]), geo.home) : null;
   // The website can live on a name of its own, when another one is at the root.
   const front = cfg.portal ? `${cfg.portal}.${base}` : base;
   const epoch = Date.parse(cfg.epoch);
@@ -239,7 +243,7 @@ export function makeWorld(seed, cfg) {
   }
   // The first part of the key is the host: half of its systems carry its theme.
   const system = (...key) => `${chance(0.5, 'themed', ...key) ? pick(THEMES[theme(key[0])].words, 'tw', ...key) : pick(profile.systems, 'sys', ...key)}-${pick(PARTS, 'part', ...key)}`;
-  const city = (...key) => pick(company ? TOWNS : CITIES, 'city', ...key);
+  const city = (...key) => pick(company ? geo.towns : CITIES, 'city', ...key);
 
   // Reversible ids: the index can be read back, and a made-up id fails. In a company
   // of real size the ids of neighbours have nothing in common either.
@@ -259,7 +263,7 @@ export function makeWorld(seed, cfg) {
   // The defaults are the ordinary maze, and must not change.
   const world = { compact: company, tokens, isToken, epoch, roleOf, one: (...key) => person(int(9000, ...key)), member: (label, n, ...key) => person(int(9000, ...key)), heads: (label, usual) => usual,
     bank: (last) => `**** **** **** ${last}`, address: (asset, a, b) => `${asset === 'BTC' ? 'bc1q' : '0x'}${a}...${b}`, print: (...key) => hex(40, ...key), crypt: (h) => h,
-    size: (usual) => usual, every: (k, n, ...key) => n % k === int(k, ...key), sites: (label) => company?.sites(label) ?? SITES, hooks, kind, freshHost, profile, themes: THEMES, company: cfg.company, brand: tokens ? tokens.brand : () => prefix.slice(0, 2), base, seed, hex, int, pick, chance, same, hostName, url, resolve, theme, otherTheme, child, childAs, childWide, isSite, makeLabel, cred, checkCred, date, daysAgo, nth, grown, latest, nightly, worked, patchedAt, daily, banked, coded, rising, pace, seen, lastAt, person, system, city, sealId, openId };
+    size: (usual) => usual, every: (k, n, ...key) => n % k === int(k, ...key), sites: (label) => company?.sites(label) ?? SITES, geo, hooks, kind, freshHost, profile, themes: THEMES, company: cfg.company, brand: tokens ? tokens.brand : () => prefix.slice(0, 2), base, seed, hex, int, pick, chance, same, hostName, url, resolve, theme, otherTheme, child, childAs, childWide, isSite, makeLabel, cred, checkCred, date, daysAgo, nth, grown, latest, nightly, worked, patchedAt, daily, banked, coded, rising, pace, seen, lastAt, person, system, city, sealId, openId };
   if (!company) return world;
   const own = makeVariety(world, tokens, company);
   return Object.assign(world, { vary: own, bank: own.bank, address: own.address, print: own.print, crypt: own.crypt, one: own.one, heads: own.heads, member: (label, n) => own.member(label, n), size: (usual, scale, ...key) => own.size(scale, ...key), every: (k, n, ...key) => chance(1 / k, 'every', ...key, n) });

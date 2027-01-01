@@ -148,4 +148,33 @@ const SHOP = {
   invoice: (a, b) => `Commission, pick-up points ${a} and ${b}`, register: 'Accounts are made in the app and not on this site.',
 };
 
-export const PROFILES = { freight: FREIGHT, payments: PAYMENTS, games: GAMES, hospital: HOSPITAL, shop: SHOP };
+// A forwarding company in the United States that ships to the Gulf and to Turkey. Its
+// own offices are American, the ones it ships through are not: see `geo` in geo.js.
+const EXPORT = {
+  headline: 'From American warehouses to the Gulf', intro: 'Air and sea forwarding for 1,400 shippers in 11 countries, with our own bonded warehouses in the United States and agents in Turkey and the Gulf.',
+  services: ['Air freight', 'Sea freight', 'Bonded warehousing', 'Customs clearance'],
+  teams: ['Customs', 'Operations', 'Billing', 'Platform', 'Warehouse', 'Data', 'Support', 'Integrations'],
+  systems: ['billing', 'customs', 'freight', 'routing', 'warehouse', 'invoicing', 'tracking', 'ledger', 'manifest', 'partner', 'pricing', 'dispatch'],
+  themes: {},
+  apps: ['driver-app', 'edi-client', 'scanner-fw', 'updater'],
+  geo: 'GULF',
+  lookup: { path: '/tracking', title: 'Tracking', file: 'tracking' }, ref: 'US', item: 'shipment', type: 'Shipment', api: 'Book and track shipments from your own systems.',
+  // It ships one way: out of an American warehouse, to an agent in Turkey or the Gulf.
+  record: (w, label, id) => ({
+    status: w.pick(['booked', 'in_transit', 'customs_hold', 'delivered'], label, 'st', id), origin: w.pick(w.geo.origin, label, 'from', id), destination: w.pick(w.geo.destination, label, 'to', id), weight_kg: 80 + w.int(23000, label, 'kg', id),
+  }),
+  line: (r) => `${r.origin} to ${r.destination}`, columns: ['origin', 'destination'],
+  // With TRAP_COMPACT=1 the status follows the age: at least and at most so many hours in each step.
+  course: { steps: [['booked', 3, 40], ['in_transit', 10, 130]], held: ['customs_hold', 4, 90], end: 'delivered' },
+  news: ['New departures from', 'Revised cut-off times in', 'Warehouse works in', 'Customs changes for'], newsEnd: 'Bookings already made are not affected.',
+  papers: ['Invoice', 'Air waybill', 'Customs declaration', 'Packing list'], paper: (city, n, ref) => `${city} warehouse, ${n} colli, shipment ${ref}.`,
+  sites: ['warehouse', 'office', 'bonded warehouse', 'data centre'], managers: 'warehouse-managers',
+  people: 'Contracts of the warehouse managers', peopleStory: 'the contracts for the warehouse managers are signed.',
+  daily: { words: ['meeting', 'lunch', 'holiday', 'truck'], subject: ['Cut-off times next week', 'Forklift inspection', 'Parking during the works'] },
+  dailyStory: (town, who, sys) => [`the cut-off in ${town} moves to 16:30 from next week. Trucks that arrive later go out the next morning. Please tell the drivers, last time only half of them knew.`, `the inspection of the forklifts is on Tuesday. Two of them in ${town} have no papers. ${who} is looking for them in the archive of ${sys}.`],
+  accounts: ['operations', 'payroll', 'customs deposit', 'treasury'], payees: ['Air Lines', 'Shipping', 'Warehousing', 'Customs Services'],
+  client: 'shipper', clients: ['Foods', 'Steel', 'Pharma', 'Paper'], buyers: ['Trading', 'Logistics', 'Industries', 'Retail'], billed: ['Trading', 'Foods', 'Steel', 'Retail', 'Paper'],
+  invoice: (a, b) => `Freight ${a} to ${b}`, register: 'New accounts are opened by your freight agent.',
+};
+
+export const PROFILES = { freight: FREIGHT, payments: PAYMENTS, games: GAMES, hospital: HOSPITAL, shop: SHOP, export: EXPORT };
