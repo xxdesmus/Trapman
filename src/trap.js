@@ -194,8 +194,9 @@ export function createTrap({ cfg, world, handle, telemetry, capture, adapt, fire
     // their length are how a generated site is recognised.
     // Some machines are slower than others, and stay so.
     // A little more for a longer answer, and a little by the path, as a file on disk comes
-    // quicker than a query, always the same for one path; both far less than the chance
-    // part, which has to stay the larger one.
+    // quicker than a query, always the same for one path. Each is at most a quarter of the
+    // range the chance part spans, so on any one request a small draw can be smaller than
+    // them, but over many requests the chance part is what the spread is made of.
     const pace = host ? (world.compact ? 0.15 + world.int(100, 'speed', host.label) / 100 : 0.7 + world.int(60, 'speed', host.label) / 100) : 1;
     const work = host ? cfg.delayMs * pace * 0.25 * world.int(100, 'path-speed', host.label, path) / 100 : 0;
     if (cfg.delayMs > 0 && free) await new Promise((r) => setTimeout(r, 15 + (pace < 1 ? cfg.delayMs * pace * 0.4 : 0) + Math.random() * cfg.delayMs * pace + work + cfg.delayMs * 0.1 * Math.min(1, out.body.length / 16384)));
